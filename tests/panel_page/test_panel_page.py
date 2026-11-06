@@ -105,6 +105,11 @@ class Page:
         self.page.wait_for_selector("smart-sniffer-panel")
         self.frame = self.page.frame_locator("smart-sniffer-panel iframe")
         self.frame.locator("main.page").first.wait_for()
+        # main.page is in the HTML before the first load answers; the version
+        # in the header comes with that answer, in the same render as the
+        # cards. Without this wait a test can read an empty board, or open
+        # the + card before the page knows the Replica exists.
+        self.frame.locator("header .versions b").wait_for()
 
     @property
     def doc(self):
