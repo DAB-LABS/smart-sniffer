@@ -19,6 +19,11 @@ POST /fake/reset {"scenario": ...} starts a board afresh:
     empty       no machines (every entry deleted this run), HAOS, no App
     imported    the board after the SMART Sniffer App handed its machines
                 over: one made (offline), nas-01 known, one not moved
+    multihome   the board, nas-01 storing its agent_id, and machines on two
+                networks (v1.1): mbair's discovery waits on 10.0.0.97 and the
+                scan of 10.0.10.0/24 finds it again on 10.0.10.184; nas-01
+                answers on a second address; two clones share an agent_id
+                under different host names; old-pi gives no agent_id
     replica     the board plus the Replica machine with three picks (one
                 whose user file is then deleted), a user file and a file
                 in the /share drop folder; the replicas-moved note set
@@ -66,6 +71,18 @@ SCAN_FOUND = {
     "10.0.10.61": {"hostname": "office-nuc", "drives": 1, "auth": "none"},
     "10.0.10.20": {"hostname": "nas-01", "drives": 4, "auth": "none"},
     "10.0.30.5": {"hostname": "garage-pi", "drives": 2, "auth": "password"},
+}
+# The multihome scenario (v1.1): agent_ids, and what its scan finds besides.
+MAC_ID = "mbair-0123456789ab"
+NAS_ID = "nas01-aaaabbbbcccc"
+CLONE_ID = "clone-111122223333"
+MULTI_FOUND = {
+    "10.0.10.184": {"hostname": "mbair", "drives": 1, "auth": "none", "agent_id": MAC_ID},
+    "10.0.10.21": {"hostname": "nas-01", "drives": 4, "auth": "none", "agent_id": NAS_ID},
+    "10.0.10.77": {"hostname": "clone-a", "drives": 1, "auth": "none", "agent_id": CLONE_ID},
+    "10.0.10.78": {"hostname": "clone-b", "drives": 1, "auth": "none", "agent_id": CLONE_ID},
+    "10.0.10.79": {"hostname": "old-pi", "drives": 1, "auth": "none"},
+    "10.0.10.80": {"hostname": "old-pi-2", "drives": 1, "auth": "none"},
 }
 # What zeroconf sees besides the discovery: nas-01, added already.
 SEEN = [{"id": "10.0.10.20:9099", "address": "10.0.10.20", "port": 9099, "hostname": "nas-01",
@@ -120,6 +137,15 @@ class Backend:
             "added": False, "flow_id": "flow-office-nuc", "source": "discovered",
         }]
         self.added = []
+        self.add_calls: list[dict[str, Any]] = []
+        if scenario == "multihome":
+            self.discovered.append({
+                "id": "10.0.0.97:9099", "address": "10.0.0.97", "port": 9099,
+                "hostname": "mbair", "version": "1.0.0", "drives": 1, "auth": "none",
+                "added": False, "flow_id": "flow-mbair", "source": "discovered", "agent_id": MAC_ID,
+            })
+            nas = self.board.entries["01NAS00000000000000000000B"]
+            hass.config_entries.async_update_entry(nas, data={**nas.data, "agent_id": NAS_ID})
         self._patch()
         if scenario == "replica":
             await self._replica_board()
@@ -154,20 +180,27 @@ class Backend:
         async def network_rows(_hass):
             if backend.scenario == "empty":
                 return []
-            return [r for r in backend.discovered if r["address"] not in backend.added] + \
-                [dict(r) for r in SEEN]
+            seen = [dict(r) for r in SEEN]
+            if backend.scenario == "multihome":
+                seen = [{**r, "agent_id": NAS_ID} for r in seen]
+            return [r for r in backend.discovered if r["address"] not in backend.added] + seen
 
         async def network_info(_hass):
             return {"address": "10.0.10.5", "block": "10.0.10.0/24"}
 
         async def probe(_hass, address, port):
-            agent = SCAN_FOUND.get(address)
+            found = dict(SCAN_FOUND)
+            if backend.scenario == "multihome":
+                found["10.0.10.20"] = {**found["10.0.10.20"], "agent_id": NAS_ID}
+                found.update(MULTI_FOUND)
+            agent = found.get(address)
             if agent is None or port != 9099 or backend.scenario == "empty":
                 return "not_answering", None
+            # The real scan marks the added ones, by address or stored agent_id.
             return "ok", {"id": f"{address}:{port}", "address": address, "port": port,
                           "hostname": agent["hostname"], "version": "0.8.5",
                           "drives": agent["drives"], "auth": agent["auth"], "added": False,
-                          "flow_id": None, "source": "scan"}
+                          "flow_id": None, "source": "scan", "agent_id": agent.get("agent_id", "")}
 
         async def check(_hass, host, port):
             if host in NOT_AGENT:
@@ -182,6 +215,7 @@ class Backend:
 
         async def add(_hass, rows):
             out = []
+            backend.add_calls.append([dict(r) for r in rows])
             for row in rows:
                 agent = CATALOG.get(row["address"]) or CATALOG.get("10.0.10.61")
                 entry_id = f"01ADD{len(backend.board.entries):021d}"
@@ -409,6 +443,7 @@ class Backend:
         pd = H.panel_data.panel_data(self.hass)
         await pd.state.async_load()
         return web.json_response({"state": pd.state.data, "subs": len(self.subs),
+                                  "add_calls": self.add_calls,
                                   "entries": {e.entry_id: dict(e.data) for e in
                                               self.hass.config_entries.async_entries("smart_sniffer")}})
 

@@ -863,3 +863,23 @@ def test_a_rediscovery_sends_the_advertised_address_no_stored_token(wire):
     assert result["reason"] == "already_configured"
     assert entry.data["host"] == OLD
     assert "Bearer sekrit" not in session.auth.get(NEW, set())
+
+
+def test_the_panel_row_of_a_discovery_carries_its_agent_id():
+    """The + card groups a waiting discovery with the scan's answers from
+    the same machine at its other address (v1.1), so the discovery keeps
+    the agent_id its TXT record gave, as /api/health would spell it."""
+    flow = _flow([], SOURCE_ZEROCONF)
+    info = _discovery("mbair", "10.0.0.97")
+    info.properties["agent_id"] = "Mbair-0123456789ab"
+    result = _run(flow.async_step_zeroconf(info))
+    assert result["type"] == "form"
+    assert flow.context["smart_sniffer_agent"]["agent_id"] == "mbair-0123456789ab"
+    # A malformed id, or none (agents before 0.8), is no id.
+    for value in ("not an id!", None):
+        flow = _flow([], SOURCE_ZEROCONF)
+        info = _discovery("mbair", "10.0.0.97")
+        if value is not None:
+            info.properties["agent_id"] = value
+        _run(flow.async_step_zeroconf(info))
+        assert flow.context["smart_sniffer_agent"]["agent_id"] == ""

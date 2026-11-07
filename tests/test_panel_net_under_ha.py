@@ -334,3 +334,105 @@ def test_the_probe_asks_health_and_drives_only_without_a_password(tmp_path, monk
             for runner in (open_, locked, other, slowed):
                 await runner.cleanup()
     run(tmp_path, body, monkeypatch)
+
+
+# ── One machine on two networks (v1.1) ─────────────────────────────────────
+#
+# The page groups the rows (cc.js pickRows, tests/panel_page); here, that
+# every row carries the agent_id its agent gave, and "already added" by a
+# stored agent_id needs the stored host name too.
+
+MAC_ID = "mbair-0123456789ab"
+
+
+def test_every_row_carries_the_agent_id_its_agent_gave(tmp_path, monkeypatch):
+    async def health(request):
+        return web.json_response({"status": "ok", "version": "1.0.0", "hostname": "mbair",
+                                  "agent_id": MAC_ID.upper(),
+                                  "endpoints": ["/api/health", "/api/drives"]})
+
+    async def drives(request):
+        return web.json_response([{"id": "a"}])
+
+    async def body(hass, board, conn):
+        # zeroconf: the TXT record
+        row = net.seen_row(hass, _service("10.0.0.97", "mbair", agent_id=MAC_ID))
+        assert row["agent_id"] == MAC_ID
+        assert net.seen_row(hass, _service("10.0.0.98", "old-pi"))["agent_id"] == ""
+        assert net.seen_row(hass, _service("10.0.0.99", "odd", agent_id="x y"))["agent_id"] == ""
+        # a waiting discovery: what the zeroconf step kept
+        flows = [{"flow_id": "f1", "context": {"source": "zeroconf", "smart_sniffer_agent": {
+            "host": "10.0.0.97", "port": 9099, "hostname": "mbair", "drives": "1",
+            "auth": False, "version": "1.0.0", "agent_id": MAC_ID}}}]
+        monkeypatch.setattr(hass.config_entries.flow, "async_progress_by_handler",
+                            lambda handler: flows)
+        assert [r["agent_id"] for r in net.discovered_rows(hass)] == [MAC_ID]
+        # the scan's probe and Check: /api/health, in the request they make anyway
+        app = web.Application()
+        app.router.add_get("/api/health", health)
+        app.router.add_get("/api/drives", drives)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        import aiohttp  # noqa: PLC0415
+        session = aiohttp.ClientSession()
+        monkeypatch.setattr(net, "async_get_clientsession", lambda _hass: session)
+        try:
+            outcome, row = await net.async_probe(hass, "127.0.0.1", port)
+            assert outcome == "ok" and row["agent_id"] == MAC_ID
+            row = await net.async_check(hass, "127.0.0.1", port)
+            assert row["agent_id"] == MAC_ID and row["added"] is False
+        finally:
+            await session.close()
+            await runner.cleanup()
+    run(tmp_path, body, monkeypatch)
+
+
+def test_already_added_by_a_stored_agent_id_needs_the_host_name_too(tmp_path, monkeypatch):
+    """nas-01's entry stored its agent_id at a poll. Its other address
+    answers with that id: already added. The same id with another host name
+    (a cloned machine, a copied id) is not, and nothing changes the entry."""
+    nas_id = "nas01-aaaabbbbcccc"
+    answers = {"10.0.20.20": ("nas-01", nas_id), "10.0.20.21": ("nas-clone", nas_id),
+               "10.0.20.22": ("other", "other-111122223333")}
+
+    async def probe(_hass, address, port):
+        if address not in answers:
+            return "not_answering", None
+        hostname, agent_id = answers[address]
+        return "ok", {"id": f"{address}:{port}", "address": address, "port": port,
+                      "hostname": hostname, "version": "1.0.0", "drives": 4, "auth": "none",
+                      "added": False, "flow_id": None, "source": "scan", "agent_id": agent_id}
+
+    async def own(_hass):
+        return set()
+
+    async def body(hass, board, conn):
+        entry = board.entries[NAS]
+        hass.config_entries.async_update_entry(entry, data={**entry.data, "agent_id": nas_id})
+        before = dict(entry.data), entry.unique_id
+        monkeypatch.setattr(net, "async_probe", probe)
+        monkeypatch.setattr(net, "_own_addresses", own)
+        started = await H.call(hass, conn, "net/scan", block="10.0.20.16/28", port=9099)
+        snap = await _until_done(hass, conn, started["scan_id"])
+        assert {r["hostname"]: r["added"] for r in snap["found"]} == {
+            "nas-01": True, "nas-clone": False, "other": False}
+        # zeroconf and a waiting discovery decide the same way
+        assert net.seen_row(hass, _service("10.0.20.20", "nas-01", agent_id=nas_id))["added"] is True
+        assert net.seen_row(hass, _service("10.0.20.21", "nas-clone", agent_id=nas_id))["added"] is False
+        flows = [{"flow_id": f"f{i}", "context": {"source": "zeroconf", "smart_sniffer_agent": {
+            "host": host, "port": 9099, "hostname": name, "agent_id": nas_id}}}
+            for i, (host, name) in enumerate((("10.0.20.20", "NAS-01"), ("10.0.20.21", "nas-clone")))]
+        monkeypatch.setattr(hass.config_entries.flow, "async_progress_by_handler",
+                            lambda handler: flows)
+        assert [r["added"] for r in net.discovered_rows(hass)] == [True, False]
+        # No id, or no stored host name: never added by id.
+        assert net._added_by_id(hass, "", "nas-01") is None
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items() if k != "agent_hostname"})
+        assert net._added_by_id(hass, nas_id, "nas-01") is None
+        hass.config_entries.async_update_entry(entry, data=before[0])
+        assert (dict(entry.data), entry.unique_id) == before
+    run(tmp_path, body, monkeypatch)

@@ -1846,6 +1846,113 @@ def test_a_value_wider_than_the_window_wraps_inside_it(page, width):
     assert not p.errors, p.errors
 
 
+# ── + > Network: one machine on two networks (v1.1) ────────────────────────
+
+
+def _multihome(page, width):
+    p = page("multihome", width=width)
+    p.frame.locator("button.card.ghost").click()
+    area = p.frame.locator("section.area-net")
+    assert p.wait(lambda: area.get_by_role("button", name="Rescan").count() == 1
+                  and p.frame.locator(".pick-row", has_text="old-pi-2").count() == 1)
+    return p, area
+
+
+def _rows(p, text):
+    name = re.compile(rf"^{re.escape(text)}(, already added)?$")
+    return p.frame.locator(".pick-row").filter(has=p.frame.locator(".h > span", has_text=name))
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_one_machine_on_two_networks_is_one_row(page, width):
+    """mbair's discovery waits on 10.0.0.97 (wired); the scan of the Wi-Fi
+    block finds it again on 10.0.10.184 with the same agent_id and host
+    name: one row, both addresses, the discovery's first, ticked once."""
+    p, area = _multihome(page, width)
+    mac = _rows(p, "mbair")
+    assert mac.count() == 1
+    assert mac.locator(".a").inner_text() == "10.0.0.97:9099, 10.0.10.184:9099"
+    assert mac.locator("input.tick").is_checked()
+    # nas-01: its entry stored the id; seen and scanned on two addresses.
+    nas = _rows(p, "nas-01")
+    assert nas.count() == 1 and "nas-01, already added" in nas.inner_text()
+    assert nas.locator("input.tick").is_disabled()
+    assert set(nas.locator(".a").inner_text().split(", ")) == {"10.0.10.20:9099", "10.0.10.21:9099"}
+    # The same id under two host names: two machines, each marked.
+    for name in ("clone-a", "clone-b"):
+        row = _rows(p, name)
+        assert row.count() == 1 and row.locator(".sid").inner_text() == "same id"
+        assert row.locator("input.tick").is_checked()
+    # No agent_id (agents before 0.8): one row per address, as before.
+    for name in ("old-pi", "old-pi-2", "office-nuc"):
+        assert _rows(p, name).count() == 1 and _rows(p, name).locator(".sid").count() == 0
+    assert p.frame.locator(".sid").count() == 2
+    # The scan's count is of machines: nas-01 answered on two addresses.
+    assert re.sub(r"\s+", " ", area.locator(".scan-prog").inner_text()).endswith("6 new, 1 already added")
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    p.shot(f"v110-network-grouped-{width}")
+    assert not p.errors, p.errors
+
+
+def test_a_grouped_machine_is_added_once_through_its_discovery(page):
+    p, area = _multihome(page, 1280)
+    for row in p.frame.locator(".pick-row").all():
+        tick = row.locator("input.tick")
+        if tick.is_enabled() and tick.is_checked() and "mbair" not in row.inner_text():
+            tick.uncheck()
+    p.frame.get_by_role("button", name="Add 1").click()
+    assert p.wait(lambda: len(_state(p.base)["add_calls"]) == 1)
+    sent = _state(p.base)["add_calls"][0]
+    assert [(r["address"], r["port"], r["flow_id"]) for r in sent] == [("10.0.0.97", 9099, "flow-mbair")]
+    assert not p.errors, p.errors
+
+
+def test_a_tick_taken_off_a_grouped_row_stays_off_over_a_rescan(page):
+    """The row's id is the machine's, not an address: a rescan that finds
+    the second address again neither ticks it again nor adds a row."""
+    p, area = _multihome(page, 1280)
+    mac = _rows(p, "mbair")
+    mac.locator("input.tick").uncheck()
+    area.get_by_role("button", name="Rescan").click()
+    assert p.wait(lambda: area.get_by_role("button", name="Rescan").count() == 1
+                  and "already added" in area.locator(".scan-prog").inner_text())
+    p.page.wait_for_timeout(300)
+    assert _rows(p, "mbair").count() == 1
+    assert not _rows(p, "mbair").locator("input.tick").is_checked()
+    assert not p.errors, p.errors
+
+
+def test_group_rows_rules(page):
+    """cc.js groupRows directly: the address Add uses, the joined fields,
+    and what never joins."""
+    p = page()
+    out = p.doc.evaluate("""() => {
+      const r = (id, address, source, extra) => Object.assign(
+        { id: `${address}:9099`, address, port: 9099, hostname: 'm1', version: null, drives: null,
+          auth: 'none', added: false, flow_id: null, source, agent_id: id }, extra || {});
+      const pick = (rows) => groupRows(rows).map((x) => [x.id, x.address, (x.addresses || [x.address]).join(' '),
+        x.added, x.auth, x.drives, x.flow_id, !!x.sameId]);
+      return {
+        seenFirst: pick([r('a-00000001', '10.0.10.5', 'scan', { drives: 2 }), r('a-00000001', '10.0.0.5', 'seen')]),
+        manualLast: pick([r('a-00000001', '10.0.9.9', 'manual'), r('a-00000001', '10.0.10.5', 'scan')]),
+        addedLeads: pick([r('a-00000001', '10.0.0.5', 'seen'), r('a-00000001', '10.0.10.5', 'scan', { added: true })]),
+        lockAny: pick([r('a-00000001', '10.0.0.5', 'seen'), r('a-00000001', '10.0.10.5', 'scan', { auth: 'password' })]),
+        caseAndPort: pick([r('A-00000001', '10.0.0.5', 'seen', { hostname: 'M1' }), r('a-00000001', '10.0.10.5', 'scan'),
+                           r('a-00000001', '10.0.10.6', 'scan', { port: 9100, id: '10.0.10.6:9100' })]),
+        noId: pick([r('', '10.0.0.5', 'seen'), r('', '10.0.10.5', 'scan')]),
+      };
+    }""")
+    key = "agent:a-00000001|m1|9099"
+    assert out["seenFirst"] == [[key, "10.0.0.5", "10.0.0.5 10.0.10.5", False, "none", 2, None, False]]
+    assert out["manualLast"] == [[key, "10.0.10.5", "10.0.10.5 10.0.9.9", False, "none", None, None, False]]
+    assert out["addedLeads"] == [[key, "10.0.10.5", "10.0.10.5 10.0.0.5", True, "none", None, None, False]]
+    assert out["lockAny"][0][4] == "password"
+    # Case does not matter; another port is another agent (and the same id: marked).
+    assert [x[0] for x in out["caseAndPort"]] == [key, "agent:a-00000001|m1|9100"]
+    assert all(x[7] for x in out["caseAndPort"])
+    assert [x[0] for x in out["noId"]] == ["10.0.0.5:9099", "10.0.10.5:9099"]
+
+
 def test_plus_opened_before_the_first_load_lists_the_replicas(browser_, backend):
     """The + card opened while the page's first load is still on its way
     showed an empty Replica list until it was opened again (v1.1)."""

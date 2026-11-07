@@ -490,6 +490,9 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
             "drives": properties.get("drives"),
             "auth": self._discovery_auth,
             "version": agent_version,
+            # Groups this row with the scan's answers from the same machine
+            # at its other addresses (panel cc.js pickRows). Display only.
+            "agent_id": norm_agent_id(properties.get("agent_id")),
         }
 
         return await self.async_step_zeroconf_confirm()

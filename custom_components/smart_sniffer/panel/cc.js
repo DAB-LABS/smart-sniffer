@@ -153,6 +153,75 @@ function block24(octets) {
   return `${octets[0]}.${octets[1]}.${octets[2]}.0/24`;
 }
 
+// ── The + card's Network rows, one per machine (v1.1) ───────────────────
+//
+// A machine on two networks (wired and Wi-Fi) answers on two addresses:
+// zeroconf sees one, a scan of the other subnet finds the other. Rows from
+// every source (Home Assistant's discovery and zeroconf, the last scan, the
+// ones checked by hand) are put together when their agent gave the same
+// agent_id, host name and port. An agent_id is public (mDNS) and can be
+// copied, so a row is never joined on the id alone: the same id with
+// another host name stays its own row, marked "same id". A row without an
+// agent_id (an agent before 0.8) stays one row per address.
+//
+// The joined row's id is made from the agent_id, host name and port, so it
+// is the same before and after its second address answers: a tick stays
+// on it and the machine is never added twice. Its address is the one Add
+// uses: a waiting discovery's (Add finishes that discovery, by its flow),
+// else the one the agent advertises over mDNS, else the scan's, else the
+// one checked by hand. It is added when any of its addresses is.
+const ROW_SOURCE_RANK = { discovered: 0, seen: 1, scan: 2, manual: 3 };
+
+function machineKey(r) {
+  const id = r && r.agent_id ? String(r.agent_id).toLowerCase() : '';
+  if (!id) return r.id;
+  return `agent:${id}|${String(r.hostname || '').toLowerCase()}|${Number(r.port)}`;
+}
+
+function groupRows(rows) {
+  const groups = new Map();
+  rows.forEach((r) => {
+    const key = machineKey(r);
+    if (groups.has(key)) groups.get(key).push(r);
+    else groups.set(key, [r]);
+  });
+  const rank = (r) => (r.source in ROW_SOURCE_RANK ? ROW_SOURCE_RANK[r.source] : 9);
+  const out = [];
+  groups.forEach((members, key) => {
+    if (key === members[0].id) { out.push(members[0]); return; }
+    // Array.prototype.sort is stable: rows of one rank keep their order.
+    const ranked = members.slice().sort((a, b) => rank(a) - rank(b));
+    const added = members.some((m) => m.added);
+    const lead = (added && ranked.find((m) => m.added)) || ranked.find((m) => m.flow_id) || ranked[0];
+    const addresses = [];
+    [lead, ...ranked].forEach((m) => {
+      const a = String(m.address);
+      if (!addresses.some((x) => x.toLowerCase() === a.toLowerCase())) addresses.push(a);
+    });
+    const first = (field) => {
+      const m = [lead, ...ranked].find((x) => x[field] !== null && x[field] !== undefined && x[field] !== '');
+      return m ? m[field] : lead[field];
+    };
+    out.push({
+      ...lead, id: key, addresses, added,
+      drives: first('drives'), version: first('version'),
+      auth: members.some((m) => m.auth === 'password') ? 'password' : lead.auth,
+      members: members.map((m) => m.id),
+    });
+  });
+  const ids = new Map();
+  out.forEach((r) => {
+    if (!r.agent_id) return;
+    const id = String(r.agent_id).toLowerCase();
+    ids.set(id, (ids.get(id) || 0) + 1);
+  });
+  return out.map((r) => (r.agent_id && ids.get(String(r.agent_id).toLowerCase()) > 1 ? { ...r, sameId: true } : r));
+}
+
+function rowAddresses(r) {
+  return (r.addresses || [r.address]).map((a) => `${a}:${r.port}`).join(', ');
+}
+
 function cc() {
   // Row heights while a card is open, kept off the reactive state: each
   // open card's closed height at the card width it was measured at, and
@@ -2324,9 +2393,7 @@ function cc() {
       if (!this.add.open) return;
       this.add.found = (r.ok && r.data && r.data.found) || [];
       this.add.network = (r.ok && r.data && r.data.network) || null;
-      this.add.found.forEach((row) => {
-        if (!row.added && !(row.id in this.add.ticks)) this.add.ticks[row.id] = true;
-      });
+      this.autoTick();
       this.add.listed = true;
       if (!this.add.block) this.add.block = this.defaultBlock();
       if (this.add.block && !this.add.scan) this.scan();
@@ -2423,10 +2490,8 @@ function cc() {
           this.add.scanId = null;
           return;
         }
-        (r.data.found || []).forEach((row) => {
-          if (!row.added && !(row.id in this.add.ticks)) this.add.ticks[row.id] = true;
-        });
         this.add.scan = r.data;
+        this.autoTick();
         if (r.data.state === 'running') this.pollScan(id);
         else this.add.scanId = null;
       }, delay);
@@ -2445,13 +2510,14 @@ function cc() {
       if (s.state !== 'running') return 100;
       return s.total ? Math.min(100, Math.round((100 * s.probed) / s.total)) : 0;
     },
+    // Machines, not addresses: one answering on two addresses counts once.
     get foundCount() {
-      return ((this.add.scan && this.add.scan.found) || []).filter((r) => !r.added).length;
+      return groupRows((this.add.scan && this.add.scan.found) || []).filter((r) => !r.added).length;
     },
     // Rows the scan listed that are on the board already, named after the
     // new count so a scan of known machines does not read as nothing found.
     get addedCount() {
-      return ((this.add.scan && this.add.scan.found) || []).filter((r) => r.added).length;
+      return groupRows((this.add.scan && this.add.scan.found) || []).filter((r) => r.added).length;
     },
     get scanNone() {
       const s = this.add.scan;
@@ -2462,6 +2528,23 @@ function cc() {
     get netNone() {
       const s = this.add.scan;
       return this.add.listed && !this.pickRows.length && !(s && s.state === 'running');
+    },
+    // A machine new to the list is ticked once; a tick taken off stays off.
+    // By the machine's row (pickRows), so a second address answering later
+    // joins the ticked row instead of ticking the machine again.
+    autoTick() {
+      this.pickRows.forEach((row) => {
+        if (!row.added && !(row.id in this.add.ticks)) this.add.ticks[row.id] = true;
+      });
+    },
+    // The row (pickRows) an address and port of a machine is on.
+    rowOf(address, port) {
+      const a = String(address).toLowerCase();
+      return this.pickRows.find((x) => Number(x.port) === Number(port)
+        && (x.addresses || [x.address]).some((y) => String(y).toLowerCase() === a));
+    },
+    rowAddresses(r) {
+      return rowAddresses(r);
     },
     get pickRows() {
       const seen = new Set();
@@ -2477,7 +2560,7 @@ function cc() {
         at.set(r.id, out.length);
         out.push(r);
       });
-      return out;
+      return groupRows(out);
     },
     driveCount(n) {
       return typeof n === 'number' ? this.plural(n, 'drive', 'drives') : '';
@@ -2509,9 +2592,10 @@ function cc() {
         this.add.checkMsg = { text: `${host} is already on the page.`, muted: false };
         return;
       }
-      const same = (x) => x.id === row.id || (Number(x.port) === Number(row.port)
-        && [row.address, row.resolved].filter(Boolean).map((a) => String(a).toLowerCase())
-          .includes(String(x.address).toLowerCase()));
+      const key = machineKey(row);
+      const mine = [row.address, row.resolved].filter(Boolean).map((a) => String(a).toLowerCase());
+      const same = (x) => x.id === row.id || x.id === key || (Number(x.port) === Number(row.port)
+        && (x.addresses || [x.address]).some((a) => mine.includes(String(a).toLowerCase())));
       const listed = this.pickRows.find((x) => !x.added && same(x));
       if (listed) {
         this.add.ticks[listed.id] = true;
@@ -2520,7 +2604,13 @@ function cc() {
         return;
       }
       this.add.manualRows = this.add.manualRows.concat([row]);
-      this.add.ticks[row.id] = true;
+      // Its machine may be listed already at another address, as added.
+      const joined = this.pickRows.find((x) => x.id === key);
+      if (joined && joined.added) {
+        this.add.checkMsg = { text: `${host} is already on the page.`, muted: false };
+        return;
+      }
+      this.add.ticks[key] = true;
       this.add.checkMsg = { text: `Added ${host} to the list, ticked.`, muted: false };
     },
     // Scroll a Network row into view and pulse its outline once.
@@ -2701,8 +2791,13 @@ function cc() {
           cannot_connect: 'Home Assistant could not reach this agent.',
           password_needed: 'Home Assistant refused the password.',
         };
-        failed.forEach((x) => { this.add.ticks[x.id] = true; });
-        (r.data.results || []).filter((x) => !failed.includes(x)).forEach((x) => { this.add.ticks[x.id] = false; });
+        // The results are by address; a tick is on the machine's row.
+        const tick = (x, on) => {
+          const row = this.rowOf(x.address, x.port);
+          this.add.ticks[row ? row.id : x.id] = on;
+        };
+        failed.forEach((x) => tick(x, true));
+        (r.data.results || []).filter((x) => !failed.includes(x)).forEach((x) => tick(x, false));
         this.add.err = failed.map((x) => `${x.address}:${x.port}: ${why[x.result] || 'Home Assistant did not add it.'}`).join(' ');
         this.loadAll();
         return;

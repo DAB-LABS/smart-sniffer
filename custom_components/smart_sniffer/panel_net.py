@@ -4,6 +4,11 @@
   shared mDNS cache of _smartha._tcp), the ones already added marked added
   and not selectable; plus the discovery flows that wait to be added. The
   SMART Sniffer App's own agent is never listed (it is HAOS, + This box).
+- Every row carries the agent_id its agent gave (mDNS TXT or /api/health,
+  read in the same request as the rest, never an extra one). The page
+  shows the rows of one machine (same agent_id, host name and port, from
+  any source) as one row (v1.1). "Already added" also counts an entry that
+  stored the same agent_id and host name; that is display only.
 - Scan: the HA App 0.3.1 block scan, run here by the integration: one IPv4
   block of at most /22 (1022 addresses), one port, 64 probes at a time, 0.4 s
   to connect and 1 s to read, GET /api/health and /api/drives only, never
@@ -40,7 +45,8 @@ from homeassistant.config_entries import SOURCE_ZEROCONF
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .agent_identity import UNIQUE_ID_PREFIX, display_hostname, ip_score, norm_host
+from .agent_identity import ENTRY_AGENT_HOSTNAME, ENTRY_AGENT_ID, UNIQUE_ID_PREFIX, \
+    display_hostname, ip_score, norm_agent_id, norm_host
 from .host_name import APP_HOST
 from .source import agent_address, agent_port
 from .const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_TOKEN, DEFAULT_PORT, \
@@ -81,6 +87,23 @@ def _added(hass: HomeAssistant, address: str, port: int) -> str | None:
     return None
 
 
+def _added_by_id(hass: HomeAssistant, agent_id: Any, hostname: Any) -> str | None:
+    """The entry whose stored agent_id is this one, when it stored the same
+    host name too; None. For the Network list's "already added" only: an
+    agent_id is public and can be copied (a cloned machine, a spoof), so it
+    never decides anything on its own, and this changes no entry."""
+    want_id, want_host = norm_agent_id(agent_id), norm_host(hostname)
+    if not want_id or not want_host:
+        return None
+    for entry in entries(hass):
+        if agent_port(entry.data) is None:
+            continue  # the Replica
+        if norm_agent_id(entry.data.get(ENTRY_AGENT_ID)) == want_id and \
+                norm_host(entry.data.get(ENTRY_AGENT_HOSTNAME)) == want_host:
+            return entry.entry_id
+    return None
+
+
 def discovered_rows(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Agents found by Home Assistant's discovery, waiting to be added."""
     rows: list[dict[str, Any]] = []
@@ -97,13 +120,16 @@ def discovered_rows(hass: HomeAssistant) -> list[dict[str, Any]]:
             drives = int(drives)
         except (TypeError, ValueError):
             drives = None
+        hostname = str(facts.get("hostname") or address)
+        agent_id = norm_agent_id(facts.get("agent_id"))
         rows.append({
             "id": row_id(address, port), "address": address, "port": int(port),
-            "hostname": str(facts.get("hostname") or address),
+            "hostname": hostname,
             "version": facts.get("version") or None, "drives": drives,
             "auth": "password" if facts.get("auth") else "none",
-            "added": _added(hass, address, port) is not None,
-            "flow_id": flow.get("flow_id"), "source": "discovered",
+            "added": (_added(hass, address, port) or _added_by_id(hass, agent_id, hostname))
+            is not None,
+            "flow_id": flow.get("flow_id"), "source": "discovered", "agent_id": agent_id,
         })
     return rows
 
@@ -138,15 +164,16 @@ async def async_check(hass: HomeAssistant, host: str, port: int) -> dict[str, An
                 drives = len(listing) if isinstance(listing, list) else None
     except (aiohttp.ClientError, asyncio.TimeoutError, TimeoutError, ValueError):
         pass
-    added = _added(hass, host, port)
+    hostname = health.get("hostname") if isinstance(health.get("hostname"), str) else None
+    agent_id = norm_agent_id(health.get("agent_id"))
+    added = _added(hass, host, port) or _added_by_id(hass, agent_id, hostname)
     if added is not None and _every_card_removed(hass, added):
         added = None  # on the page again with Add
-    hostname = health.get("hostname") if isinstance(health.get("hostname"), str) else None
     return {
         "id": row_id(host, port), "address": host, "port": int(port),
         "hostname": hostname or host, "version": health.get("version"),
         "drives": drives, "auth": auth, "added": added is not None,
-        "flow_id": None, "source": "manual",
+        "flow_id": None, "source": "manual", "agent_id": agent_id,
     }
 
 
@@ -352,12 +379,14 @@ def seen_row(hass: HomeAssistant, service: dict[str, Any]) -> dict[str, Any] | N
         drives = int(props.get("drives"))
     except (TypeError, ValueError):
         drives = None
-    added = _entry_for_agent(hass, hostname, [host, *addresses], port)
+    agent_id = norm_agent_id(props.get("agent_id"))
+    added = _entry_for_agent(hass, hostname, [host, *addresses], port) or _added_by_id(
+        hass, agent_id, hostname)
     return {
         "id": row_id(host, port), "address": host, "port": port, "hostname": hostname,
         "version": props.get("version") or None, "drives": drives,
         "auth": "password" if props.get("auth") == "1" else "none",
-        "added": added is not None, "flow_id": None, "source": "seen",
+        "added": added is not None, "flow_id": None, "source": "seen", "agent_id": agent_id,
     }
 
 
@@ -479,6 +508,7 @@ async def async_probe(hass: HomeAssistant, address: str, port: int) -> tuple[str
         "hostname": display_hostname(hostname) or address,
         "version": body.get("version") if isinstance(body.get("version"), str) else None,
         "drives": count, "auth": auth, "added": False, "flow_id": None, "source": "scan",
+        "agent_id": norm_agent_id(body.get("agent_id")),
     }
 
 
@@ -622,8 +652,9 @@ class ScanManager:
                     return
                 scan.probed += 1
                 if row is not None:
-                    row["added"] = (row["address"], row["port"]) in added or _added(
-                        self.hass, row["address"], row["port"]) is not None
+                    row["added"] = (row["address"], row["port"]) in added or (_added(
+                        self.hass, row["address"], row["port"]) or _added_by_id(
+                        self.hass, row.get("agent_id"), row.get("hostname"))) is not None
                     scan.found.append(row)
 
         try:
