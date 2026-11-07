@@ -335,6 +335,68 @@ def test_address_to_host_name_keeps_entity_ids(tmp_path):
     _run(tmp_path, body)
 
 
+# --- v1.1 (K3): the App adopts its existing entry ---------------------------------------
+
+
+@pytest.mark.parametrize("title,agent_after", [
+    ("SMART Sniffer (0449a086-smart-sniffer-agent)", "SMART Sniffer (HAOS)"),
+    ("Basement HA", "Basement HA"),
+])
+def test_an_adopted_entry_is_named_as_the_apps_and_keeps_entity_ids(tmp_path, title, agent_after):
+    """The zeroconf entry of an App 0.x user, whose kind (agent or replica)
+    was never stored: its devices carry the container name. Adopted, the
+    entry and its devices read HAOS as the App's own do, except a title and
+    a device name the user gave. No entity id changes."""
+    config_flow = importlib.import_module("custom_components.smart_sniffer.config_flow")
+    init = _package_init()
+    app = "0449a086-smart-sniffer-agent"
+
+    async def body(hass):
+        entry = _add(hass, "E1", title, source="zeroconf", host="172.30.33.2",
+                     agent_hostname=app, agent_id="a" * 32, token="")
+        agent = _device(hass, entry, "E1_agent", "x", "Agent")
+        drive = _device(hass, entry, "SER-H1", "x", "WDC X", "SER-H1")
+        mine = _device(hass, entry, "SER-H2", "x", "WDC X", "SER-H2")
+        pool = _device(hass, entry, "E1_zpool_tank", "x", "ZFS Pool")
+        dr.async_get(hass).async_update_device(mine.id, name_by_user="Backup disk")
+        _set_up_for_listener(hass, init, entry)
+        before_agent = "SMART Sniffer (0449a086-smart-sniffer-agent)" \
+            if title.startswith("SMART Sniffer (") else title
+        assert _name(hass, agent.id) == before_agent
+        assert _name(hass, drive.id) == "WDC X (SER-H1)"
+        ids = [_entity(hass, entry, drive.id, "E1_SER-H1_temperature", "Temperature"),
+               _entity(hass, entry, agent.id, "E1_agent_status", "Agent Status"),
+               _entity(hass, entry, pool.id, "E1_zpool_tank_health", "Health")]
+        settings = init._settings(entry)
+
+        flow = config_flow.SmartSnifferConfigFlow()
+        flow.hass = hass
+        reloads = []
+        hass.config_entries.async_schedule_reload = reloads.append
+        flow._adopt(entry, "0449a086_smart_sniffer_agent", app, app, "")
+        await hass.async_block_till_done()
+        assert entry.data["app_slug"] == "0449a086_smart_sniffer_agent"
+        assert entry.data["host"] == app
+        assert entry.title == ("SMART Sniffer (HAOS)" if title.startswith("SMART") else title)
+        # A changed setting: a loaded entry's listener reloads it; this one
+        # was never set up, so the flow schedules the one reload.
+        assert init._settings(entry) != settings and reloads == ["E1"]
+        naming.async_sync_names(hass, entry)  # what setup does after the reload
+        assert _name(hass, agent.id) == agent_after
+        assert _name(hass, drive.id) == "HAOS WDC X (SER-H1)"
+        assert _name(hass, pool.id) == "HAOS ZFS pool tank"
+        device = dr.async_get(hass).async_get(mine.id)
+        assert device.name_by_user == "Backup disk" and device.name == "HAOS WDC X (SER-H2)"
+        registry = er.async_get(hass)
+        assert [e.entity_id for e in er.async_entries_for_config_entry(registry, "E1")] \
+            == ids
+        for entity_id in ids:
+            assert registry.async_get(entity_id) is not None
+        # An entity registered again (every setup) keeps its id.
+        assert _entity(hass, entry, drive.id, "E1_SER-H1_temperature", "Temperature") == ids[0]
+    _run(tmp_path, body)
+
+
 # --- a drive two entries report ------------------------------------------------------------
 
 

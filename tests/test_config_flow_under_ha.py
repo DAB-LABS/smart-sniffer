@@ -63,6 +63,8 @@ class _Entries:
             entry.data = changes["data"]
         if "unique_id" in changes:
             entry.unique_id = changes["unique_id"]
+        if "title" in changes:
+            entry.title = changes["title"]
         return True
 
 

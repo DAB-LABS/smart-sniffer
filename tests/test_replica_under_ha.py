@@ -571,7 +571,7 @@ def test_every_address_read_knows_the_kind():
     loops = flow.count("self._async_current_entries(include_ignore=False)") \
         + flow.count("entries = self._async_current_entries()")
     skips = flow.count("is_replica_data(entry.data)")
-    assert loops == 4 and skips >= 6
+    assert loops == 5 and skips >= 7
 
 
 # ── The SMART Sniffer App's old Replica machine ────────────────────────────

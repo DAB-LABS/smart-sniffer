@@ -116,6 +116,12 @@ def legacy_host(title: Any, conf_host: Any) -> str:
     return str(conf_host or "")
 
 
+def is_default_title(title: Any) -> bool:
+    """Whether a title is one the config flow gave ("SMART Sniffer (...)"),
+    not one the user typed."""
+    return bool(_DEFAULT_TITLE.match(title if isinstance(title, str) else ""))
+
+
 def _title_text(title: Any) -> str | None:
     """The host in a default title, without a port."""
     match = _DEFAULT_TITLE.match(title if isinstance(title, str) else "")

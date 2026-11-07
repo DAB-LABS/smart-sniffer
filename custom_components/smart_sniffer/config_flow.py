@@ -65,6 +65,7 @@ from .host_name import (
     app_names,
     clean_host,
     is_app_entry,
+    is_default_title,
 )
 from .source import (
     REPLICA_TITLE,
@@ -332,6 +333,14 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
         One address and port is one agent, so no identity check is needed.
         A name that does not resolve matches only itself.
         """
+        found = await self._entries_at(host, port, exclude_entry_id)
+        return found[0] if found else None
+
+    async def _entries_at(
+        self, host: str, port: int, exclude_entry_id: str | None = None
+    ) -> list[ConfigEntry]:
+        """Every entry _entry_at could answer, those by the same name first."""
+        by_name: list[ConfigEntry] = []
         same_port = []
         for entry in self._async_current_entries(include_ignore=False):
             if exclude_entry_id is not None and entry.entry_id == exclude_entry_id:
@@ -346,16 +355,17 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
             if entry_port != port or not entry_host:
                 continue
             if norm_host(entry_host) == norm_host(host):
-                return entry
+                by_name.append(entry)
+                continue
             same_port.append((entry, entry_host))
         if not same_port:
-            return None
+            return by_name
         wanted = await self._resolve(host)
         if not wanted:
-            return None
+            return by_name
         found = await asyncio.gather(*(self._resolve(h) for _, h in same_port))
-        return next((e for (e, _), addrs in zip(same_port, found, strict=True)
-                     if addrs & wanted), None)
+        return by_name + [e for (e, _), addrs in zip(same_port, found, strict=True)
+                          if addrs & wanted]
 
     def _migrate_legacy_unique_ids(self, hostname: str, host: str, port: int) -> None:
         """Migrate existing config entries from IP-based to hostname-based unique IDs.
@@ -753,6 +763,14 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
         hostname = display_hostname(health.get("hostname")) or ""
         _record_app_facts(self.hass, discovery_info, host, port, agent_id)
 
+        # The entry the user made for this App's agent before the App made
+        # one (by zeroconf or by hand) becomes the App's own (v1.1).
+        slug = str(getattr(discovery_info, "slug", "") or "")
+        adopt = await self._adoptable_entry(slug, host, port, health, agent_id)
+        if adopt is not None:
+            self._adopt(adopt, slug, host, hostname, sent_token)
+            return self.async_abort(reason="already_configured")
+
         # Already an entry? agent_id first, then the App's own entry, then
         # the address (plan v5 3.5). The password the App sends is kept
         # current on the App's own entry only (_update_token).
@@ -877,6 +895,98 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
                 return entry
         return None
 
+    async def _adoptable_entry(
+        self, slug: str, host: str, port: int, health: dict[str, Any], agent_id: str
+    ) -> ConfigEntry | None:
+        """The one existing entry that is this App's agent, made before the
+        App's discovery could make its own; None when there is not exactly
+        one, or when the App already has its entry.
+
+        Every check must hold, so neither a spoofed agent_id nor an address
+        alone ever picks an entry:
+          a. the discovery names the App's container (host_name.APP_HOST);
+          b. the entry polls that container: the same port, and its host is
+             the container name or resolves to the container's address now
+             (_entries_at);
+          c. an address shared that way is on the Supervisor's App network
+             or one of this Home Assistant's own addresses right now, never
+             another machine's LAN address;
+          d. the entry belongs to no App yet (no app_slug, not made by a
+             discovery), and is not a replica;
+          e. its stored agent_id is the one the agent answers now (and the
+             one the Supervisor sent, when it sent one);
+          f. it names this App's container (host_name.app_names), so the
+             entry of a second App on the box (a dev build) is never taken
+             even after the two containers swap addresses.
+        """
+        name = clean_host(host)
+        if not name or not APP_HOST.match(name.lower()):  # a
+            return None
+        live = norm_agent_id(health.get("agent_id"))
+        if not live or (agent_id and agent_id != live):
+            return None
+        current = [entry for entry in self._async_current_entries(include_ignore=False)
+                   if not is_replica_data(entry.data)]
+        for entry in current:
+            if is_app_own_entry(entry) and (
+                    (slug and entry.data.get(ENTRY_APP_SLUG) == slug)
+                    or name.lower() in app_names(entry.data, entry.title)):
+                return None  # the App has its own entry already
+        own: set[str] | None = None
+        found: list[ConfigEntry] = []
+        for entry in await self._entries_at(host, port):  # b
+            data = entry.data
+            if data.get(ENTRY_AGENT_MOCK) is True or is_replica_data(data):
+                continue
+            if entry.source == SOURCE_HASSIO or data.get(ENTRY_APP_SLUG):  # d
+                continue
+            if norm_agent_id(data.get(ENTRY_AGENT_ID)) != live:  # e
+                continue
+            if name.lower() not in app_names(data, entry.title):  # f
+                continue
+            entry_host = str(data.get(CONF_HOST, "") or "")
+            if norm_host(entry_host) != norm_host(host):  # c
+                if own is None:
+                    own = await self._own_addresses()
+                shared = (await self._resolve(entry_host)) & (await self._resolve(host))
+                if not shared or not all(_app_side(addr, own) for addr in shared):
+                    continue
+            found.append(entry)
+        return found[0] if len(found) == 1 else None
+
+    async def _own_addresses(self) -> set[str]:
+        """This Home Assistant's own addresses, as its network adapters
+        report them now."""
+        from .panel_net import _own_addresses  # noqa: PLC0415
+
+        return await _own_addresses(self.hass)
+
+    def _adopt(self, entry: ConfigEntry, slug: str, host: str, hostname: str,
+               token: str | None) -> None:
+        """Make an existing entry the App's own, in one update: the App's
+        slug, the container name as its host (its bridge address can change
+        with the next container) and the App's password (None: the App
+        sends none, keep the entry's). A title the config flow gave becomes
+        the App's ("SMART Sniffer (HAOS)"); one the user typed is kept.
+        Options, thresholds, devices, entities and the unique_id stay; the
+        devices take the App's names at the reload, except names the user
+        gave them. Then as for a new password: a reauth ends, and the entry
+        reloads."""
+        data = {**entry.data, CONF_HOST: host, ENTRY_APP_SLUG: slug or "app"}
+        if token is not None:
+            data[CONF_TOKEN] = token
+        changes: dict[str, Any] = {"data": data}
+        if is_default_title(entry.title):
+            title = f"SMART Sniffer ({_hassio_label(hostname, host)})"
+            if title != entry.title:
+                changes["title"] = title
+        _LOGGER.info(
+            "SMART Sniffer: %s (%s:%s) is the App's agent: linked to the App %s",
+            entry.title, entry.data.get(CONF_HOST), entry.data.get(CONF_PORT), slug or "app",
+        )
+        self.hass.config_entries.async_update_entry(entry, **changes)
+        self._recover(entry)
+
     def _update_token(self, entry: ConfigEntry, token: str | None) -> None:
         """Keep the App's own entry's password as the App sends it (v1.0).
 
@@ -896,6 +1006,12 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
             return
         self.hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_TOKEN: token})
+        self._recover(entry)
+
+    def _recover(self, entry: ConfigEntry) -> None:
+        """After the App's password reached an entry: the reauth the old one
+        started ends, and an entry whose setup was refused is reloaded (a
+        loaded one reloads from its update listener)."""
         flows = self.hass.config_entries.flow
         for flow in flows.async_progress_by_handler(
                 DOMAIN, match_context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id}):
@@ -1283,6 +1399,19 @@ def is_app_own_entry(entry: Any) -> bool:
     if is_replica_data(data) or data.get(ENTRY_AGENT_MOCK) is True:
         return False
     return getattr(entry, "source", None) == SOURCE_HASSIO or bool(data.get(ENTRY_APP_SLUG))
+
+
+def _app_side(address: str, own: set[str]) -> bool:
+    """Whether an address an entry shares with the App's container is on
+    the App's side: the Supervisor's App network, this Home Assistant's own
+    address, or loopback. Never another machine on the LAN."""
+    from .panel_net import HASSIO_NET  # noqa: PLC0415
+
+    try:
+        addr = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return addr.is_loopback or address in own or (addr.version == 4 and addr in HASSIO_NET)
 
 
 def _hassio_label(hostname: str, host: str) -> str:
