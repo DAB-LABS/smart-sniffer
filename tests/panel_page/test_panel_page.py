@@ -1867,11 +1867,16 @@ def _rows(p, text):
 def test_one_machine_on_two_networks_is_one_row(page, width):
     """mbair's discovery waits on 10.0.0.97 (wired); the scan of the Wi-Fi
     block finds it again on 10.0.10.184 with the same agent_id and host
-    name: one row, both addresses, the discovery's first, ticked once."""
+    name: one row, both addresses, ticked once. Home Assistant cannot reach
+    the wired subnet (a segmented network): the address it reached comes
+    first and the other is marked not reachable."""
     p, area = _multihome(page, width)
     mac = _rows(p, "mbair")
     assert mac.count() == 1
-    assert mac.locator(".a").inner_text() == "10.0.0.97:9099, 10.0.10.184:9099"
+    assert p.wait(lambda: mac.locator(".nr").count() == 1)
+    assert re.sub(r"\s+", " ", mac.locator(".a").inner_text()).strip() == (
+        "10.0.10.184:9099, 10.0.0.97:9099 not reachable")
+    assert mac.locator(".ad.down").inner_text().startswith("10.0.0.97:9099")
     assert mac.locator("input.tick").is_checked()
     # nas-01: its entry stored the id; seen and scanned on two addresses.
     nas = _rows(p, "nas-01")
@@ -1894,16 +1899,79 @@ def test_one_machine_on_two_networks_is_one_row(page, width):
     assert not p.errors, p.errors
 
 
-def test_a_grouped_machine_is_added_once_through_its_discovery(page):
-    p, area = _multihome(page, 1280)
+def _only_mbair(p):
     for row in p.frame.locator(".pick-row").all():
         tick = row.locator("input.tick")
         if tick.is_enabled() and tick.is_checked() and "mbair" not in row.inner_text():
             tick.uncheck()
+
+
+def _mbair_entries(p):
+    return [d for d in _state(p.base)["entries"].values() if d.get("agent_hostname") == "mbair"]
+
+
+def test_a_grouped_machine_is_added_once_at_the_address_ha_reaches(page):
+    """The owner's MacBook Air on VM999: the discovery waits at the wired
+    address HA cannot reach. Add goes to the Wi-Fi address that answered,
+    every address in order, with the discovery's flow so its card goes."""
+    p, area = _multihome(page, 1280)
+    mac = _rows(p, "mbair")
+    assert p.wait(lambda: mac.locator(".nr").count() == 1)
+    _only_mbair(p)
     p.frame.get_by_role("button", name="Add 1").click()
     assert p.wait(lambda: len(_state(p.base)["add_calls"]) == 1)
     sent = _state(p.base)["add_calls"][0]
-    assert [(r["address"], r["port"], r["flow_id"]) for r in sent] == [("10.0.0.97", 9099, "flow-mbair")]
+    assert [(r["address"], r["port"], r["flow_id"], r["addresses"], r["hostname"]) for r in sent] == [
+        ("10.0.10.184", 9099, "flow-mbair", ["10.0.10.184", "10.0.0.97"], "mbair")]
+    assert p.wait(lambda: p.frame.locator(".ghost-open").count() == 0)
+    made = _mbair_entries(p)
+    assert len(made) == 1 and made[0]["host"] == "10.0.10.184"
+    assert not p.errors, p.errors
+
+
+def test_add_before_the_check_answers_still_uses_the_address_ha_reaches(page):
+    """Ticked and added at once, before the wired address was checked: the
+    integration tries the addresses in order and adds the one that works."""
+    p, area = _multihome(page, 1280)
+    _only_mbair(p)
+    p.frame.get_by_role("button", name="Add 1").click()
+    assert p.wait(lambda: len(_mbair_entries(p)) == 1)
+    assert _mbair_entries(p)[0]["host"] == "10.0.10.184"
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_grouped_machine_ha_cannot_reach_says_so_on_its_row(page, width):
+    """Neither address answers Home Assistant: nothing is made, and the row
+    says why, in words, with the addresses tried. The card stays open."""
+    p, area = _multihome(page, width)
+    _post(p.base, "/fake/control", {"action": "reach", "unreachable": ["10.0.0.97", "10.0.10.184"]})
+    _only_mbair(p)
+    p.frame.get_by_role("button", name="Add 1").click()
+    mac = _rows(p, "mbair")
+    assert p.wait(lambda: mac.locator(".m").count() == 1)
+    text = mac.locator(".m").inner_text()
+    assert text.startswith("Could not reach mbair at ") and text.endswith(" from Home Assistant."), text
+    assert "10.0.0.97:9099" in text and "10.0.10.184:9099" in text
+    assert "1 machine was not added" in p.frame.locator(".add-err").inner_text()
+    assert _mbair_entries(p) == []
+    assert mac.locator("input.tick").is_checked()  # ticked still, to try again
+    assert mac.locator(".nr").count() == 2  # both now marked
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    p.shot(f"v110-network-unreachable-{width}")
+    assert not p.errors, p.errors
+
+
+def test_a_grouped_machine_whose_reachable_address_wants_a_password(page):
+    """The Wi-Fi address answers but wants a password: added there with the
+    lock (the password is asked for on its card), never at the wired one."""
+    p, area = _multihome(page, 1280)
+    _post(p.base, "/fake/control", {"action": "reach", "unreachable": ["10.0.0.97"],
+                                    "locked": ["10.0.10.184"]})
+    _only_mbair(p)
+    p.frame.get_by_role("button", name="Add 1").click()
+    assert p.wait(lambda: len(_mbair_entries(p)) == 1)
+    assert _mbair_entries(p)[0]["host"] == "10.0.10.184"
     assert not p.errors, p.errors
 
 
@@ -1940,10 +2008,23 @@ def test_group_rows_rules(page):
         caseAndPort: pick([r('A-00000001', '10.0.0.5', 'seen', { hostname: 'M1' }), r('a-00000001', '10.0.10.5', 'scan'),
                            r('a-00000001', '10.0.10.6', 'scan', { port: 9100, id: '10.0.10.6:9100' })]),
         noId: pick([r('', '10.0.0.5', 'seen'), r('', '10.0.10.5', 'scan')]),
+        // Reached first: a scan answer beats a discovery HA did not reach.
+        flowDown: groupRows([r('a-00000001', '10.0.0.5', 'discovered', { flow_id: 'f1' }),
+                             r('a-00000001', '10.0.10.5', 'scan')], { '10.0.0.5:9099': false })
+          .map((x) => [x.address, x.addresses.join(' '), x.flow_id, x.unreachable.join(' '), x.unverified.length]),
+        flowUp: groupRows([r('a-00000001', '10.0.0.5', 'discovered', { flow_id: 'f1' }),
+                           r('a-00000001', '10.0.10.5', 'scan')], { '10.0.0.5:9099': true })
+          .map((x) => [x.address, x.unreachable.length]),
+        unknown: groupRows([r('a-00000001', '10.0.0.5', 'seen'), r('a-00000001', '10.0.10.5', 'scan')], {})
+          .map((x) => [x.address, x.unverified.join(' ')]),
+        msg: addMessage({ hostname: 'm1' }, { result: 'cannot_connect', address: '10.0.0.5', port: 9099,
+          tried: [{ address: '10.0.0.5', reason: 'not_answering' }, { address: '10.0.10.5', reason: 'not_answering' }] }),
+        msgOne: addMessage({ hostname: 'm1' }, { result: 'cannot_connect', address: '10.0.0.5', port: 9099 }),
       };
     }""")
     key = "agent:a-00000001|m1|9099"
-    assert out["seenFirst"] == [[key, "10.0.0.5", "10.0.0.5 10.0.10.5", False, "none", 2, None, False]]
+    # v1.1: an address only advertised (mDNS) no longer leads one the scan reached.
+    assert out["seenFirst"] == [[key, "10.0.10.5", "10.0.10.5 10.0.0.5", False, "none", 2, None, False]]
     assert out["manualLast"] == [[key, "10.0.10.5", "10.0.10.5 10.0.9.9", False, "none", None, None, False]]
     assert out["addedLeads"] == [[key, "10.0.10.5", "10.0.10.5 10.0.0.5", True, "none", None, None, False]]
     assert out["lockAny"][0][4] == "password"
@@ -1951,6 +2032,12 @@ def test_group_rows_rules(page):
     assert [x[0] for x in out["caseAndPort"]] == [key, "agent:a-00000001|m1|9100"]
     assert all(x[7] for x in out["caseAndPort"])
     assert [x[0] for x in out["noId"]] == ["10.0.0.5:9099", "10.0.10.5:9099"]
+    assert out["flowDown"] == [["10.0.10.5", "10.0.10.5 10.0.0.5", "f1", "10.0.0.5", 0]]
+    # The discovery's address answered: it leads again, so its flow is used.
+    assert out["flowUp"] == [["10.0.0.5", 0]]
+    assert out["unknown"] == [["10.0.10.5", "10.0.0.5"]]
+    assert out["msg"] == "Could not reach m1 at 10.0.0.5:9099 or 10.0.10.5:9099 from Home Assistant."
+    assert out["msgOne"] == "Could not reach m1 at 10.0.0.5:9099 from Home Assistant."
 
 
 def test_plus_opened_before_the_first_load_lists_the_replicas(browser_, backend):

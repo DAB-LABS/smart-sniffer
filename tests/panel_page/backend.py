@@ -138,6 +138,11 @@ class Backend:
         }]
         self.added = []
         self.add_calls: list[dict[str, Any]] = []
+        # Addresses Home Assistant cannot reach (multihome: a segmented
+        # network, the Mac's wired address on another subnet) and the
+        # addresses whose agent wants a password.
+        self.unreachable: set[str] = {"10.0.0.97"} if scenario == "multihome" else set()
+        self.locked: set[str] = set()
         if scenario == "multihome":
             self.discovered.append({
                 "id": "10.0.0.97:9099", "address": "10.0.0.97", "port": 9099,
@@ -205,6 +210,15 @@ class Backend:
         async def check(_hass, host, port):
             if host in NOT_AGENT:
                 return {"error": "not_an_agent"}
+            if host in backend.unreachable:
+                return {"error": "not_answering"}
+            if backend.scenario == "multihome" and host in MULTI_FOUND:
+                agent = MULTI_FOUND[host]
+                return {"id": f"{host}:{port}", "address": host, "port": port,
+                        "hostname": agent["hostname"], "version": "1.0.0", "drives": agent["drives"],
+                        "auth": "password" if host in backend.locked else agent["auth"],
+                        "added": False, "flow_id": None, "source": "manual",
+                        "agent_id": agent.get("agent_id", "")}
             agent = CATALOG.get(host)
             if agent is None:
                 return {"error": "not_answering"}
@@ -217,7 +231,27 @@ class Backend:
             out = []
             backend.add_calls.append([dict(r) for r in rows])
             for row in rows:
+                # As panel_net._add_one: the first of the row's addresses
+                # Home Assistant reaches; none, and nothing is made.
+                order = [row["address"], *[a for a in row.get("addresses") or [] if a != row["address"]]]
+                tried = [a for a in order if a in backend.unreachable]
+                usable = [a for a in order if a not in backend.unreachable]
+                if not usable:
+                    out.append({"id": f"{row['address']}:{row['port']}", "address": row["address"],
+                                "port": row["port"], "result": "cannot_connect",
+                                "tried": [{"address": a, "reason": "not_answering"} for a in tried]})
+                    continue
+                flow_at = next((d["address"] for d in backend.discovered
+                                if d.get("flow_id") and d["flow_id"] == row.get("flow_id")), None)
+                row = {**row, "address": usable[0]}
+                if flow_at and flow_at != usable[0]:
+                    # The waiting discovery is closed: its card goes.
+                    backend.discovered = [d for d in backend.discovered if d["address"] != flow_at]
                 agent = CATALOG.get(row["address"]) or CATALOG.get("10.0.10.61")
+                if row["address"] in MULTI_FOUND:
+                    agent = {"hostname": MULTI_FOUND[row["address"]]["hostname"],
+                             "files": ["shipped.sata-ssd"],
+                             "auth": "password" if row["address"] in backend.locked else "none"}
                 entry_id = f"01ADD{len(backend.board.entries):021d}"
                 spec = {"id": entry_id, "host": row["address"], "port": row["port"],
                         "title": f"SMART Sniffer ({row['address']}:{row['port']})",
@@ -227,7 +261,8 @@ class Backend:
                 backend.added.append(row["address"])
                 async_dispatcher_send(hass, H.panel_data.SIGNAL_PANEL_UPDATE, entry_id)
                 out.append({"id": f"{row['address']}:{row['port']}", "address": row["address"],
-                            "port": row["port"], "result": "created", "entry_id": entry_id})
+                            "port": row["port"], "result": "created", "entry_id": entry_id,
+                            "tried": [{"address": a, "reason": "not_answering"} for a in tried]})
             return out
 
         async def reauth(_hass, entry, password):
@@ -395,7 +430,12 @@ class Backend:
         action = body.get("action")
         entry_id = body.get("entry_id")
         coord = self.board.coordinator(entry_id) if entry_id else None
-        if action == "hold_cards":
+        if action == "reach":
+            # Which addresses Home Assistant cannot reach, and which want a
+            # password (multihome).
+            self.unreachable = set(body.get("unreachable", []))
+            self.locked = set(body.get("locked", []))
+        elif action == "hold_cards":
             self.cards_gate = asyncio.Event()
         elif action == "release_cards" and self.cards_gate is not None:
             self.cards_gate.set()

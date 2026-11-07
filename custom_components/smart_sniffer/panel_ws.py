@@ -562,6 +562,13 @@ ROW = vol.Schema({
     vol.Optional("flow_id"): vol.Any(None, cv.string),
     # The drive count the row shows (scan, Check or discovery), if any.
     vol.Optional("drives"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=10000))),
+    # One machine on several networks (v1.1): its other addresses, in the
+    # order to try them, and who it is, so another agent at one of them is
+    # never added in its place.
+    vol.Optional("addresses"): vol.All([vol.All(cv.string, vol.Length(min=1, max=253))],
+                                       vol.Length(max=16)),
+    vol.Optional("hostname"): vol.Any(None, vol.All(cv.string, vol.Length(max=253))),
+    vol.Optional("agent_id"): vol.Any(None, vol.All(cv.string, vol.Length(max=64))),
 }, extra=vol.REMOVE_EXTRA)
 
 

@@ -210,9 +210,88 @@ def _outcome(result: dict[str, Any]) -> tuple[str, str | None]:
     return "error", None
 
 
+def _candidates(row: dict[str, Any]) -> list[str]:
+    """The addresses a row may be added at, in the order the page gave:
+    its address, then the other addresses of its machine (v1.1)."""
+    out: list[str] = []
+    for raw in [row.get("address"), *(row.get("addresses") or [])]:
+        text = str(raw or "").strip()
+        if text and all(text.lower() != a.lower() for a in out):
+            out.append(text)
+    return out
+
+
+def _flow_address(hass: HomeAssistant, flow_id: Any) -> str | None:
+    """The address a waiting discovery (by flow id) found its agent at."""
+    if not flow_id:
+        return None
+    for item in discovered_rows(hass):
+        if item.get("flow_id") == flow_id:
+            return str(item.get("address") or "") or None
+    return None
+
+
+async def _pick_address(hass: HomeAssistant, row: dict[str, Any], port: int
+                        ) -> tuple[str | None, list[dict[str, str]]]:
+    """The first of a grouped row's addresses where Home Assistant reaches
+    this machine's agent, and every address tried with why it was passed
+    over (not_answering, not_an_agent, another_agent).
+
+    The machine is the one the row shows: the agent there must give the
+    row's agent_id and host name when the row has them, so an address that
+    now belongs to another agent is never added in its place."""
+    want_id = norm_agent_id(row.get("agent_id"))
+    want_host = norm_host(row.get("hostname"))
+    tried: list[dict[str, str]] = []
+    for address in _candidates(row):
+        found = await async_check(hass, address, port)
+        if "error" in found:
+            tried.append({"address": address, "reason": str(found["error"])})
+            continue
+        if (want_id and norm_agent_id(found.get("agent_id")) != want_id) or (
+                want_id and want_host and norm_host(found.get("hostname")) != want_host):
+            tried.append({"address": address, "reason": "another_agent"})
+            continue
+        return address, tried
+    return None, tried
+
+
 async def _add_one(hass: HomeAssistant, row: dict[str, Any]) -> dict[str, Any]:
-    flows = hass.config_entries.flow
     address, port = str(row["address"]), int(row["port"])
+    candidates = _candidates(row)
+    if len(candidates) > 1:
+        # One machine on several networks (v1.1): a machine already here
+        # at any of them comes back; else the first address Home Assistant
+        # reaches is added, never one it cannot (a segmented network).
+        for candidate in candidates:
+            if _added(hass, candidate, port) is not None:
+                return await _add_at(hass, {**row, "address": candidate}, candidate, port)
+        picked, tried = await _pick_address(hass, row, port)
+        if picked is None:
+            return {"id": row_id(address, port), "address": address, "port": port,
+                    "result": "cannot_connect", "tried": tried}
+        flow_id = row.get("flow_id")
+        flow_at = _flow_address(hass, flow_id)
+        use_flow = bool(flow_at) and flow_at.lower() == picked.lower()
+        out = await _add_at(hass, {**row, "address": picked,
+                                   "flow_id": flow_id if use_flow else None}, picked, port)
+        out["tried"] = tried
+        if flow_at and not use_flow and out["result"] in ("created", "already_added"):
+            # The discovery waits at an address Home Assistant does not
+            # reach: the machine is added at the one it does, so its card
+            # goes. A later discovery there finds the new entry (by host
+            # name and drives) and is not offered again.
+            try:
+                hass.config_entries.flow.async_abort(flow_id)
+            except Exception:  # noqa: BLE001 - it ended meanwhile
+                pass
+        return out
+    return await _add_at(hass, row, address, port)
+
+
+async def _add_at(hass: HomeAssistant, row: dict[str, Any], address: str,
+                  port: int) -> dict[str, Any]:
+    flows = hass.config_entries.flow
     out = {"id": row_id(address, port), "address": address, "port": port}
     # A machine whose cards were all removed from the page comes back.
     existing = _added(hass, address, port)
@@ -288,12 +367,32 @@ async def async_add(hass: HomeAssistant, rows: list[dict[str, Any]]) -> list[dic
     results = []
     for row in rows:
         try:
-            results.append(await _add_one(hass, row))
+            result = await _add_one(hass, row)
         except Exception:  # noqa: BLE001 - one row never fails the others
             _LOGGER.exception("SMART Sniffer panel: adding %s failed", row.get("address"))
-            results.append({"id": row_id(row["address"], row["port"]),
-                            "address": row["address"], "port": row["port"], "result": "error"})
+            result = {"id": row_id(row["address"], row["port"]),
+                      "address": row["address"], "port": row["port"], "result": "error"}
+        if result.get("result") not in ("created", "restored", "already_added"):
+            _LOGGER.warning("SMART Sniffer panel: %s was not added: %s", _who(row), _why(result))
+        results.append(result)
     return results
+
+
+def _who(row: dict[str, Any]) -> str:
+    name = str(row.get("hostname") or "").strip()
+    at = ", ".join(f"{a}:{row['port']}" for a in _candidates(row))
+    return f"{name} ({at})" if name else at
+
+
+def _why(result: dict[str, Any]) -> str:
+    """One line for the log: the outcome, and each address tried (never a
+    password)."""
+    reason = str(result.get("result") or "error")
+    tried = result.get("tried") or []
+    if not tried:
+        return f"{reason} at {result.get('address')}:{result.get('port')}"
+    return reason + "; " + ", ".join(f"{t['address']}:{result.get('port')} {t['reason']}"
+                                     for t in tried)
 
 
 # ── Network: what Home Assistant's zeroconf sees ───────────────────────────

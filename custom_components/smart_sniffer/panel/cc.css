@@ -488,6 +488,9 @@ table.attrs .raw-in:focus { background: #000; color: var(--paper); border-radius
 .pick-row .k { color: var(--paper); }
 /* One machine on several addresses: every address shows, wrapping after a comma. */
 .pick-row .a.multi { white-space: normal; overflow-wrap: anywhere; }
+.pick-row .ad.down > span:first-child { color: var(--dim); }
+.pick-row .nr { color: var(--dim); font-family: var(--sans); font-size: 0.68rem; }
+.pick-row .m { grid-column: 2 / -1; color: var(--paper); font-size: 0.76rem; white-space: normal; overflow-wrap: anywhere; }
 .pick-row .sid { margin-left: 6px; padding: 0 5px; border: 1px solid var(--rule); border-radius: 3px; font-size: 0.68rem; font-weight: 400; color: var(--grey); }
 .pick-row.done { cursor: default; color: var(--dim); }
 .pick-row.done .h { color: var(--dim); font-weight: 400; }

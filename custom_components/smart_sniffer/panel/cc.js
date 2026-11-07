@@ -166,11 +166,22 @@ function block24(octets) {
 //
 // The joined row's id is made from the agent_id, host name and port, so it
 // is the same before and after its second address answers: a tick stays
-// on it and the machine is never added twice. Its address is the one Add
-// uses: a waiting discovery's (Add finishes that discovery, by its flow),
-// else the one the agent advertises over mDNS, else the scan's, else the
-// one checked by hand. It is added when any of its addresses is.
+// on it and the machine is never added twice. It is added when any of its
+// addresses is. Its address is the one Add tries first: one Home Assistant
+// reached (the scan or a Check had an answer from it) before one only
+// advertised or discovered, and never first one it could not reach (a
+// segmented network: HA on one subnet, the machine's other address on
+// another). Among equals: a waiting discovery's (Add finishes that
+// discovery, by its flow), else the one the agent advertises over mDNS,
+// else the scan's, else the one checked by hand. Add sends every address
+// in that order; the integration adds the first that answers.
 const ROW_SOURCE_RANK = { discovered: 0, seen: 1, scan: 2, manual: 3 };
+// Sources whose row is an answer Home Assistant itself just had.
+const REACHED_SOURCES = ['scan', 'manual'];
+
+function reachKey(address, port) {
+  return `${String(address).toLowerCase()}:${Number(port)}`;
+}
 
 function machineKey(r) {
   const id = r && r.agent_id ? String(r.agent_id).toLowerCase() : '';
@@ -178,7 +189,16 @@ function machineKey(r) {
   return `agent:${id}|${String(r.hostname || '').toLowerCase()}|${Number(r.port)}`;
 }
 
-function groupRows(rows) {
+// reach: { "address:port": true | false } from the + card's checks of
+// addresses only advertised or discovered (true: answered).
+function memberReach(m, reach) {
+  const known = reach ? reach[reachKey(m.address, m.port)] : undefined;
+  if (known === false) return 2; // the latest word: a check or an Add had no answer
+  if (known === true || REACHED_SOURCES.includes(m.source)) return 0;
+  return 1;
+}
+
+function groupRows(rows, reach) {
   const groups = new Map();
   rows.forEach((r) => {
     const key = machineKey(r);
@@ -190,9 +210,15 @@ function groupRows(rows) {
   groups.forEach((members, key) => {
     if (key === members[0].id) { out.push(members[0]); return; }
     // Array.prototype.sort is stable: rows of one rank keep their order.
-    const ranked = members.slice().sort((a, b) => rank(a) - rank(b));
+    const ranked = members.slice().sort((a, b) => memberReach(a, reach) - memberReach(b, reach)
+      || rank(a) - rank(b));
     const added = members.some((m) => m.added);
-    const lead = (added && ranked.find((m) => m.added)) || ranked.find((m) => m.flow_id) || ranked[0];
+    const best = memberReach(ranked[0], reach);
+    const lead = (added && ranked.find((m) => m.added))
+      || ranked.find((m) => m.flow_id && memberReach(m, reach) === best) || ranked[0];
+    const unreachable = members.filter((m) => memberReach(m, reach) === 2).map((m) => String(m.address));
+    const unverified = members.filter((m) => memberReach(m, reach) === 1).map((m) => String(m.address));
+    const flowed = members.find((m) => m.flow_id);
     const addresses = [];
     [lead, ...ranked].forEach((m) => {
       const a = String(m.address);
@@ -203,7 +229,10 @@ function groupRows(rows) {
       return m ? m[field] : lead[field];
     };
     out.push({
-      ...lead, id: key, addresses, added,
+      ...lead, id: key, addresses, added, unreachable, unverified,
+      // The waiting discovery, at whichever address: the integration uses
+      // it only when that address is the one it adds, else closes it.
+      flow_id: lead.flow_id || (flowed ? flowed.flow_id : null),
       drives: first('drives'), version: first('version'),
       auth: members.some((m) => m.auth === 'password') ? 'password' : lead.auth,
       members: members.map((m) => m.id),
@@ -220,6 +249,29 @@ function groupRows(rows) {
 
 function rowAddresses(r) {
   return (r.addresses || [r.address]).map((a) => `${a}:${r.port}`).join(', ');
+}
+
+// A grouped row's addresses for its Address column, each marked when Home
+// Assistant could not reach it.
+function rowAddressParts(r) {
+  const down = (r.unreachable || []).map((a) => String(a).toLowerCase());
+  const list = r.addresses || [r.address];
+  return list.map((a, i) => ({ text: `${a}:${r.port}`, down: down.includes(String(a).toLowerCase()),
+    last: i === list.length - 1 }));
+}
+
+// What a row's Add came back with, when it made no entry (v1.1): on the
+// row, in words. ``tried`` lists the addresses passed over and why.
+function addMessage(row, result) {
+  const name = row.hostname || result.address;
+  const all = (result.tried && result.tried.length ? result.tried.map((t) => t.address) : [result.address])
+    .map((a) => `${a}:${result.port}`);
+  const at = all.length > 2 ? `${all.slice(0, -1).join(', ')} or ${all[all.length - 1]}`
+    : all.join(' or ');
+  if (result.result === 'cannot_connect') return `Could not reach ${name} at ${at} from Home Assistant.`;
+  if (result.result === 'password_needed') return `${name} refused the password.`;
+  if (result.result === 'already_added') return `${name} is already on the page.`;
+  return `Home Assistant did not add ${name}. Its log says why.`;
 }
 
 function cc() {
@@ -289,7 +341,7 @@ function cc() {
       open: false, block: '', port: '9099', scan: null, scanId: null, last: null, wide: null, error: '',
       ticks: {}, manualHost: '', manualPort: '9099', manualRows: [], checkMsg: null, checking: false,
       repTicks: {}, upMsg: '', uploading: false, busy: false, err: '', found: [], listed: false,
-      network: null, repDel: null,
+      network: null, repDel: null, reach: {}, rowMsg: {},
     },
 
     // ── Start and timers ────────────────────────────────────────────
@@ -2413,6 +2465,7 @@ function cc() {
       Object.assign(this.add, {
         open: false, scan: null, last: null, wide: null, error: '', ticks: {}, manualRows: [], checkMsg: null,
         manualHost: '', repTicks: {}, upMsg: '', err: '', found: [], listed: false, repDel: null,
+        reach: {}, rowMsg: {},
       });
     },
     get scanLabel() {
@@ -2536,6 +2589,24 @@ function cc() {
       this.pickRows.forEach((row) => {
         if (!row.added && !(row.id in this.add.ticks)) this.add.ticks[row.id] = true;
       });
+      this.checkReach();
+    },
+    // A machine on several networks: each of its addresses that was only
+    // advertised or discovered is asked once whether Home Assistant
+    // reaches it, so the row can say which it cannot and Add tries the
+    // one that answers first.
+    checkReach() {
+      this.pickRows.forEach((row) => {
+        if (row.added || (row.addresses || []).length < 2) return;
+        (row.unverified || []).forEach(async (address) => {
+          const key = reachKey(address, row.port);
+          if (key in this.add.reach) return;
+          this.add.reach[key] = null;
+          const r = await this.request('fleet/probe', { method: 'POST', body: { host: address, port: row.port } });
+          if (!this.add.open) return;
+          this.add.reach[key] = !!(r.ok && r.data && r.data.id);
+        });
+      });
     },
     // The row (pickRows) an address and port of a machine is on.
     rowOf(address, port) {
@@ -2560,7 +2631,10 @@ function cc() {
         at.set(r.id, out.length);
         out.push(r);
       });
-      return groupRows(out);
+      return groupRows(out, this.add.reach);
+    },
+    rowAddressParts(r) {
+      return rowAddressParts(r);
     },
     driveCount(n) {
       return typeof n === 'number' ? this.plural(n, 'drive', 'drives') : '';
@@ -2761,6 +2835,7 @@ function cc() {
       if (!rows.length && !files.length) return;
       this.add.busy = true;
       this.add.err = '';
+      this.add.rowMsg = {};
       if (files.length) {
         const rr = await this.ws({ type: 'replica/add', file_ids: files });
         if (!rr.ok) {
@@ -2779,26 +2854,30 @@ function cc() {
       }
       const r = await this.request('fleet/hosts', { method: 'POST',
         body: { hosts: rows.map((x) => ({ address: x.address, port: x.port, flow_id: x.flow_id || null,
-          drives: Number.isInteger(x.drives) ? x.drives : null })) } });
+          drives: Number.isInteger(x.drives) ? x.drives : null,
+          addresses: (x.addresses || [x.address]).map(String),
+          hostname: x.hostname || null, agent_id: x.agent_id || null })) } });
       this.add.busy = false;
       if (!r.ok || !r.data) {
         this.add.err = 'The machines were not added. Try again.';
         return;
       }
-      const failed = (r.data.results || []).filter((x) => !['created', 'restored', 'already_added'].includes(x.result));
+      // Sent and answered in the same order: each answer is its row's.
+      const results = r.data.results || [];
+      const made = (x) => ['created', 'restored'].includes(x.result);
+      const failed = results.filter((x) => !made(x));
       if (failed.length) {
-        const why = {
-          cannot_connect: 'Home Assistant could not reach this agent.',
-          password_needed: 'Home Assistant refused the password.',
-        };
-        // The results are by address; a tick is on the machine's row.
-        const tick = (x, on) => {
-          const row = this.rowOf(x.address, x.port);
-          this.add.ticks[row ? row.id : x.id] = on;
-        };
-        failed.forEach((x) => tick(x, true));
-        (r.data.results || []).filter((x) => !failed.includes(x)).forEach((x) => tick(x, false));
-        this.add.err = failed.map((x) => `${x.address}:${x.port}: ${why[x.result] || 'Home Assistant did not add it.'}`).join(' ');
+        results.forEach((x, i) => {
+          const row = rows[i] || this.rowOf(x.address, x.port);
+          const id = row ? row.id : x.id;
+          this.add.ticks[id] = !made(x);
+          if (!made(x)) this.add.rowMsg[id] = addMessage(row || {}, x);
+          (x.tried || []).forEach((t) => {
+            if (t.reason === 'not_answering') this.add.reach[reachKey(t.address, x.port)] = false;
+          });
+        });
+        const n = failed.length;
+        this.add.err = `${n === 1 ? '1 machine was' : `${n} machines were`} not added. See ${n === 1 ? 'its row' : 'their rows'} above.`;
         this.loadAll();
         return;
       }
