@@ -193,3 +193,91 @@ def test_the_panel_reads_device_entries_through_the_helper():
     text = (_COMPONENT / "panel_ws.py").read_text()
     assert ".config_entries)" not in text and "device.config_entries" not in text
     assert "device_entry_ids(device)" in text
+
+
+# --- Taking a device from an entry, and finding one by identifier (v1.1) -----
+
+
+class _Registry:
+    """What the code calls on a device registry, recorded. ``new`` is a core
+    from 2026.8 (async_remove_device, async_get_devices,
+    async_get_device_by_identifier); otherwise 2024.4 to 2026.7."""
+
+    def __init__(self, new, devices=()):
+        self.calls = []
+        self.devices = list(devices)
+        if new:
+            self.async_remove_device = lambda device_id: self.calls.append(("remove", device_id))
+            self.async_get_devices = self._get_devices
+            self.async_get_device_by_identifier = self._by_identifier
+
+    def async_update_device(self, device_id, **changes):
+        self.calls.append(("update", device_id, changes))
+
+    def async_get_device(self, identifiers=None, connections=None):
+        self.calls.append(("get_device", identifiers))
+        return next((d for d in self.devices if identifiers & d.identifiers), None)
+
+    def _get_devices(self, *, identifiers=None, connections=None, config_entry_id=None):
+        return [d for d in self.devices if identifiers & d.identifiers]
+
+    def _by_identifier(self, identifier, config_entry_id):
+        return next((d for d in self.devices if identifier in d.identifiers
+                     and getattr(d, "config_entry_id", None) == config_entry_id), None)
+
+
+def _with(device, device_id, identifiers):
+    device.id = device_id
+    device.identifiers = set(identifiers)
+    return device
+
+
+def test_before_2026_8_a_device_is_taken_from_the_entry_only():
+    """A drive device shared by two entries keeps the other one."""
+    reg = _Registry(new=False)
+    device_link.remove_entry_device(reg, _with(_OldDevice({"a", "b"}), "d1", {("smart_sniffer", "x")}), "a")
+    assert reg.calls == [("update", "d1", {"remove_config_entry_id": "a"})]
+
+
+def test_from_2026_8_the_device_is_removed_without_the_deprecated_keyword():
+    reg = _Registry(new=True)
+    device_link.remove_entry_device(reg, _with(_NewDevice("a"), "d1", {("smart_sniffer", "x")}), "a")
+    assert reg.calls == [("remove", "d1")]
+    # Never another entry's device.
+    reg = _Registry(new=True)
+    device_link.remove_entry_device(reg, _with(_NewDevice("b"), "d2", {("smart_sniffer", "x")}), "a")
+    assert reg.calls == []
+
+
+def test_a_composite_device_removes_only_this_entrys_own_device():
+    mine = _with(_NewDevice("a"), "split-a", {("smart_sniffer", "x")})
+    theirs = _with(_NewDevice("b"), "split-b", {("smart_sniffer", "x")})
+    reg = _Registry(new=True, devices=[theirs, mine])
+    composite = _with(_NewDevice(None, composite={"a", "b"}), "old-id", {("smart_sniffer", "x")})
+    device_link.remove_entry_device(reg, composite, "a")
+    assert reg.calls == [("remove", "split-a")]
+
+
+def test_devices_by_identifier_use_what_the_core_has():
+    ident = ("smart_sniffer", "x")
+    a = _with(_NewDevice("a"), "d-a", {ident})
+    b = _with(_NewDevice("b"), "d-b", {ident})
+    reg = _Registry(new=True, devices=[a, b])
+    assert device_link.devices_with_identifier(reg, ident) == [a, b]
+    assert reg.calls == []  # no async_get_device (deprecated from 2026.10)
+    old = _with(_OldDevice({"a", "b"}), "d1", {ident})
+    reg = _Registry(new=False, devices=[old])
+    assert device_link.devices_with_identifier(reg, ident) == [old]
+    assert device_link.devices_with_identifier(reg, ("smart_sniffer", "y")) == []
+
+
+def test_no_deprecated_registry_call_outside_the_helpers():
+    """The calls core removes in 2027.8 and 2027.10 are made in
+    device_link.py only, each behind its capability check."""
+    for path in sorted(_COMPONENT.glob("*.py")):
+        if path.name == "device_link.py":
+            continue
+        text = path.read_text()
+        assert "remove_config_entry_id" not in text, path.name
+        assert "async_get_device(" not in text, path.name
+        assert "device.config_entries" not in text, path.name

@@ -38,6 +38,7 @@ from homeassistant.helpers.storage import Store
 
 from .agent_identity import ENTRY_AGENT_ID, ENTRY_AGENT_MOCK
 from .const import DOMAIN
+from .device_link import remove_entry_device
 from .host_name import is_app_entry
 from .replica_engine import (
     MAX_DRIVES,
@@ -313,7 +314,7 @@ def _forget_pick_device(hass: HomeAssistant, entry_id: str, pick: dict[str, Any]
     # This entry's own device (from 2026.8 identifiers are per entry).
     for device in dr.async_entries_for_config_entry(registry, entry_id):
         if (DOMAIN, identifier) in device.identifiers:
-            registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+            remove_entry_device(registry, device, entry_id)
 
 
 async def async_remove_pick(hass: HomeAssistant, entry: ConfigEntry, key: str) -> dict[str, Any]:

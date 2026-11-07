@@ -26,7 +26,7 @@ from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
 from .source import agent_address
-from .device_link import agent_link
+from .device_link import agent_link, device_entry_ids, devices_with_identifier
 from .device_removal import our_identifier
 from .host_name import (
     agent_name,
@@ -105,8 +105,9 @@ def drive_host(hass: HomeAssistant, entry: ConfigEntry, drive_id: str) -> str | 
         return own
     try:
         registry = dr.async_get(hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, drive_id)})
-        owners = set(device.config_entries) if device is not None else set()
+        owners: set[str] = set()
+        for device in devices_with_identifier(registry, (DOMAIN, drive_id)):
+            owners |= device_entry_ids(device)
     except Exception:  # noqa: BLE001 - no registry (tests) or an older API
         return own
     return _shared_host(hass, entry, owners)
@@ -175,4 +176,4 @@ def _drive_host_of(
 ) -> str | None:
     if PER_ENTRY_DEVICES:
         return own
-    return _shared_host(hass, entry, set(device.config_entries))
+    return _shared_host(hass, entry, device_entry_ids(device))

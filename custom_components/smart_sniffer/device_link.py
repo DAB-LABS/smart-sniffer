@@ -97,3 +97,46 @@ def device_entry_ids(device: Any) -> set[str]:
         return set(getattr(device, "config_entries", None) or ())
     entry_id = device.config_entry_id
     return {entry_id} if entry_id else set()
+
+
+def remove_entry_device(registry: Any, device: Any, entry_id: str) -> None:
+    """Take a device away from this config entry, the way the core asks.
+
+    Up to 2026.8 a device can belong to several entries (the same drive on
+    two machines), and ``async_update_device(remove_config_entry_id=...)``
+    takes it from this entry only, deleting it when no entry is left. From
+    2026.8 a device belongs to one entry, that keyword logs a deprecation
+    from 2026.10, and core removes it in 2027.8.0: the device is deleted
+    with ``async_remove_device``. As in ``device_entry_ids``, the attribute
+    is the capability. A restored composite device (a pre-split device id)
+    stands for every entry's device, so only this entry's own device under
+    its identifiers is deleted, never the others'.
+    """
+    if not hasattr(device, "config_entry_id"):
+        registry.async_update_device(device.id, remove_config_entry_id=entry_id)
+        return
+    if getattr(device, "is_composite_device", False):
+        for identifier in device.identifiers:
+            own = registry.async_get_device_by_identifier(identifier, entry_id)
+            if own is not None:
+                registry.async_remove_device(own.id)
+                return
+        return
+    if device.config_entry_id == entry_id:
+        registry.async_remove_device(device.id)
+
+
+def devices_with_identifier(registry: Any, identifier: tuple[str, str]) -> list[Any]:
+    """Every device registry entry carrying this identifier, of any entry.
+
+    Up to 2026.8 that is at most one device (shared by entries), found with
+    ``async_get_device(identifiers=...)``. From 2026.8 there is one per entry,
+    and that call logs a deprecation (core removes it in 2027.8.0); the core
+    then has ``async_get_devices``, which lists them all. The method is the
+    capability.
+    """
+    get_all = getattr(registry, "async_get_devices", None)
+    if get_all is not None:
+        return list(get_all(identifiers={identifier}))
+    device = registry.async_get_device(identifiers={identifier})
+    return [device] if device is not None else []

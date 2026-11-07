@@ -45,7 +45,7 @@ from homeassistant.helpers.event import async_call_later
 from .attention import get_thresholds
 from .agent_identity import ENTRY_AGENT_ID, norm_host
 from .const import CONF_TOKEN, DOMAIN
-from .device_link import device_entry_ids
+from .device_link import device_entry_ids, remove_entry_device
 from .panel_data import (
     VERSION,
     SIGNAL_PANEL_STATE,
@@ -464,7 +464,7 @@ async def _ha_remove(hass: HomeAssistant, entry: ConfigEntry, mode: str,
         return str(err) or "the integration refused"
     if not allowed:
         return "the integration refused"
-    registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+    remove_entry_device(registry, device, entry.entry_id)
     return None
 
 
