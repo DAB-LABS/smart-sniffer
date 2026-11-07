@@ -23,7 +23,8 @@ POST /fake/reset {"scenario": ...} starts a board afresh:
                 whose user file is then deleted), a user file and a file
                 in the /share drop folder; the replicas-moved note set
 POST /fake/control {"action": ...}: down, up (a machine stops or starts
-answering), poll (a machine's new read pushed), fill (the Replica up to
+answering), hold_cards and release_cards (the page's first load waits),
+poll (a machine's new read pushed), fill (the Replica up to
 its caps), drive (a drive from a fixture file, {"fixture": "<path under
 tests/fixtures>"}, added to a machine's read).
 
@@ -82,8 +83,13 @@ class Backend:
         self.scenario = "board"
         self.discovered: list[dict[str, Any]] = []
         self.added: list[str] = []
+        # hold_cards: the page's first load waits until release_cards.
+        self.cards_gate: asyncio.Event | None = None
 
     async def reset(self, scenario: str) -> None:
+        if self.cards_gate is not None:
+            self.cards_gate.set()
+            self.cards_gate = None
         if self.hass is not None:
             for conn in self.subs.values():
                 for unsub in conn.subscriptions.values():
@@ -240,6 +246,8 @@ class Backend:
         if kind.startswith("smart_sniffer/panel/app_import/"):
             return await self._import_command(msg)
         name = str(msg.pop("type", "")).removeprefix("smart_sniffer/panel/")
+        if name == "cards" and self.cards_gate is not None:
+            await self.cards_gate.wait()
         conn = H.FakeConnection(self.hass)
         try:
             result = await H.call(self.hass, conn, name, **msg)
@@ -353,7 +361,12 @@ class Backend:
         action = body.get("action")
         entry_id = body.get("entry_id")
         coord = self.board.coordinator(entry_id) if entry_id else None
-        if action == "down" and coord is not None:
+        if action == "hold_cards":
+            self.cards_gate = asyncio.Event()
+        elif action == "release_cards" and self.cards_gate is not None:
+            self.cards_gate.set()
+            self.cards_gate = None
+        elif action == "down" and coord is not None:
             coord.last_update_success = False
         elif action == "fill":
             entry = H.replica.replica_entry(self.hass)

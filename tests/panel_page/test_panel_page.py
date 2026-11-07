@@ -1844,3 +1844,27 @@ def test_a_value_wider_than_the_window_wraps_inside_it(page, width):
         assert p.wait(lambda: pop.count() == 0)
     assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
     assert not p.errors, p.errors
+
+
+def test_plus_opened_before_the_first_load_lists_the_replicas(browser_, backend):
+    """The + card opened while the page's first load is still on its way
+    showed an empty Replica list until it was opened again (v1.1)."""
+    _post(backend, "/fake/reset", {"scenario": "replica"})
+    _post(backend, "/fake/control", {"action": "hold_cards"})
+    page = browser_.new_page(viewport={"width": 1280, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(backend + "/")
+        frame = page.frame_locator("smart-sniffer-panel iframe")
+        frame.locator("button.card.ghost").click()
+        frame.locator(".ghost-open").wait_for()
+        assert frame.locator("section.area-replica").count() == 0  # not known yet
+        _post(backend, "/fake/control", {"action": "release_cards"})
+        area = frame.locator("section.area-replica")
+        area.wait_for()
+        area.locator("label", has_text="SATA HDD, healthy").first.wait_for(timeout=8000)
+        assert frame.locator(".ghost-open").count() == 1  # never reopened
+        assert not errors, errors
+    finally:
+        page.close()

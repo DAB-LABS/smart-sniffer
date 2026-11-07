@@ -408,7 +408,11 @@ function cc() {
 
     applyInfo(info) {
       if (!info) return;
+      // The + card can be opened before the first load: its Replica list
+      // is read once the page knows there is a Replica.
+      const firstReplica = !!info.replica && !(this.info && this.info.replica);
       this.info = info;
+      if (firstReplica) this.loadReplicas();
       const v = String(window.SS_PAGE_VERSION || '').split('+')[0];  // version+digest
       if (v && info.version && v !== info.version) this.pageErr = 'Restart Home Assistant to finish the update.';
     },
