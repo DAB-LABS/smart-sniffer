@@ -44,7 +44,8 @@ from .device_removal import (
     reported_filesystem_count,
     reported_pool_names,
 )
-from .coordinator import AgentHealthCoordinator, SmartSnifferCoordinator
+from .coordinator import AgentHealthCoordinator, SmartSnifferCoordinator, \
+    dismiss_entry_notifications
 from .panel_data import SIGNAL_PANEL_UPDATE, panel_data, utc_text
 from .source import agent_address, is_replica_data
 
@@ -360,9 +361,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """The entry is deleted: delete its Device Statistics Store with it, and
-    what the panel kept of it (its last view, label, names and order)."""
+    """The entry is deleted: delete its Device Statistics Store with it,
+    dismiss its drives' and pools' notifications, and forget what the panel
+    kept of it (its last view, label, names and order)."""
     await Store(hass, STORE_VERSION, _store_key(entry.entry_id)).async_remove()
+    try:
+        # Its drives' and pools' notifications go with it (v1.1: removing
+        # the Replica's last card left its drive's notification behind).
+        dismiss_entry_notifications(hass, entry.entry_id)
+    except Exception:  # noqa: BLE001 - never stops the removal
+        _LOGGER.exception("SMART Sniffer: the notifications of %s were not dismissed",
+                          entry.entry_id)
     if is_replica_data(entry.data):
         try:
             from .replica import async_forget_entry  # noqa: PLC0415

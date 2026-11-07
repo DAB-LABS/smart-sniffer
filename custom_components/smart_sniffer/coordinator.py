@@ -105,6 +105,8 @@ from .devstat import (
     merge_devstat,
     normalize_store,
 )
+from .device_link import device_entry_ids, devices_with_identifier
+from .device_removal import our_identifier
 from .host_name import app_kind_change, entry_host, is_app_entry, legacy_host
 from .entity_plan import DriveClass, EntitySpec, forget_device as forget_created
 from .smart_presence import EVENT_BACK, EVENT_LOST, SmartPresence
@@ -119,6 +121,7 @@ from .pool_health import (
     missing_pools,
     notification_actions as pool_notification_actions,
     notification_id as pool_notification_id,
+    pool_name_from_identifier,
     registered_pool_names as pool_names_in_registry,
 )
 
@@ -129,6 +132,53 @@ _NOTIF_PREFIX = "smart_sniffer_attention_"
 
 def _notif_id(drive_id: str) -> str:
     return f"{_NOTIF_PREFIX}{drive_id}"
+
+
+def _drive_elsewhere(hass: HomeAssistant, entry_id: str, drive_id: str) -> bool:
+    """Whether another SMART Sniffer entry has a device for this drive.
+
+    A drive's notification id is the drive's own, not the entry's: the same
+    drive read by two machines (shared storage) has one notification, and
+    it is not this entry's to dismiss while another one still reads it.
+    """
+    others: set[str] = set()
+    try:
+        registry = dr.async_get(hass)
+        for device in devices_with_identifier(registry, (DOMAIN, drive_id)):
+            others |= device_entry_ids(device)
+    except Exception:  # noqa: BLE001 - no registry: nothing else reads it
+        return False
+    others.discard(entry_id)
+    for other in others:
+        entry = hass.config_entries.async_get_entry(other)
+        if entry is not None and entry.domain == DOMAIN:
+            return True
+    return False
+
+
+def dismiss_drive_notification(hass: HomeAssistant, entry_id: str, drive_id: str) -> None:
+    """Dismiss a drive's attention notification, unless another entry
+    still reads the drive."""
+    if not _drive_elsewhere(hass, entry_id, drive_id):
+        pn_dismiss(hass, _notif_id(drive_id))
+
+
+def dismiss_entry_notifications(hass: HomeAssistant, entry_id: str) -> None:
+    """The entry is deleted: dismiss the notifications of its drives and
+    pools (a Replica's last card takes the whole entry with it). Read from
+    the device registry, which still holds the entry's devices while the
+    integration's async_remove_entry runs; the coordinator is gone by then.
+    """
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry_id):
+        identifier = our_identifier(device.identifiers)
+        if identifier is None or identifier in (f"{entry_id}_agent", f"{entry_id}_filesystems"):
+            continue
+        pool = pool_name_from_identifier(identifier, entry_id)
+        if pool is not None:
+            pn_dismiss(hass, pool_notification_id(entry_id, pool))
+            continue
+        dismiss_drive_notification(hass, entry_id, identifier)
 
 
 def _build_notification(
@@ -550,6 +600,12 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         forget_created(self.created, identifier)
         self.drive_classes.pop(identifier, None)
         self.smart_presence.forget(identifier)
+        # Its attention notification goes with it; if the drive comes back
+        # it is a first sighting again.
+        if pool_name_from_identifier(identifier, self.config_entry.entry_id) is None:
+            dismiss_drive_notification(self.hass, self.config_entry.entry_id, identifier)
+            self._prev_state.pop(identifier, None)
+            self._prev_reasons.pop(identifier, None)
         changed = self._devstat["held"].pop(identifier, None) is not None
         announced = forget_serial(self._devstat["announced"], serial)
         if announced != self._devstat["announced"]:

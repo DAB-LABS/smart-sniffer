@@ -859,3 +859,77 @@ def test_edit_refuses_what_it_cannot_change(tmp_path, monkeypatch):
                 await H.call(hass, viewer, command, **fields)
             assert err.value.code == "unauthorized"
     run(tmp_path, body, monkeypatch)
+
+
+# ── v1.1: removing a Replica drive leaves nothing behind ───────────────────
+
+
+def _usage(monkeypatch):
+    """Deprecation reports from the device registry (2026.10 and later),
+    and every async_update_device keyword used."""
+    reports: list[str] = []
+    monkeypatch.setattr(dr, "report_usage", lambda what, *a, **k: reports.append(what),
+                        raising=False)
+    return reports
+
+
+def test_removing_replica_drives_dismisses_their_notifications(tmp_path, monkeypatch):
+    """A failing drive's notification goes with its card; the last cards
+    take the Replica entry, and its remaining drive and pool notifications
+    go with it. The device leaves through the call the core supports."""
+    told = _notes(monkeypatch)
+    reports = _usage(monkeypatch)
+
+    async def body(hass, board, conn):
+        removed = []
+
+        async def remove_entry(entry_id):
+            removed.append(entry_id)
+            package = importlib.import_module(
+                "tests.test_device_names_under_registry")._package_init()
+            await package.async_remove_entry(hass, hass.config_entries.async_get_entry(entry_id))
+            hass.config_entries._entries.pop(entry_id, None)
+            hass.data[DOMAIN].pop(entry_id, None)
+        monkeypatch.setattr(hass.config_entries, "async_remove", remove_entry)
+        added = await H.call(hass, conn, "replica/add", file_ids=[
+            "seed.sata-hdd-smart-failed", "seed.sata-hdd-smart-failed", "seed.zfs-pool-degraded"])
+        first, second, pool = (a["card_id"] for a in added["added"])
+        picks = replica.runtime(hass).picks_of(R).items
+        drive_ids = [p["drive_id"] for p in picks if p["kind"] != "pool"]
+        raised = {i for k, i, _ in told if k == "create"}
+        assert {f"smart_sniffer_attention_{d}" for d in drive_ids} <= raised
+        assert any(i.startswith("smart_sniffer_pool_") for i in raised)
+        # One card: its notification, its device.
+        told.clear()
+        await H.call(hass, conn, "card/remove", card_id=first)
+        assert ("dismiss", f"smart_sniffer_attention_{drive_ids[0]}", None) in told
+        assert _device(hass, R, drive_ids[0]) is None
+        assert _device(hass, R, drive_ids[1]) is not None
+        # The rest: the entry goes, and every notification it raised.
+        told.clear()
+        await H.call(hass, conn, "card/remove", card_id=second)
+        result = await H.call(hass, conn, "card/remove", card_id=pool)
+        assert result["host_removed"] is True and removed == [R]
+        dismissed = {i for k, i, _ in told if k == "dismiss"}
+        assert f"smart_sniffer_attention_{drive_ids[1]}" in dismissed
+        assert any(i.startswith("smart_sniffer_pool_") and R in i for i in dismissed)
+        assert [r for r in reports if "device_registry" in r or "config_entr" in r] == []
+    run(tmp_path, body, monkeypatch)
+
+
+def test_a_drive_another_entry_reads_keeps_its_notification(tmp_path, monkeypatch):
+    """A drive's notification id is the drive's, not the entry's: while
+    another entry still has a device for it, removing it here leaves it."""
+    told = _notes(monkeypatch)
+
+    async def body(hass, board, conn):
+        coordinator = H.coordinator_mod
+        registry = dr.async_get(hass)
+        for entry_id in (NAS, HAOS):
+            registry.async_get_or_create(config_entry_id=entry_id,
+                                         identifiers={(DOMAIN, "shared-disk")})
+        coordinator.dismiss_drive_notification(hass, NAS, "shared-disk")
+        assert told == []
+        coordinator.dismiss_drive_notification(hass, NAS, "only-here")
+        assert told == [("dismiss", "smart_sniffer_attention_only-here", None)]
+    run(tmp_path, body, monkeypatch)
