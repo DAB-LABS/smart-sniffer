@@ -16,7 +16,10 @@ import re
 import sys
 from pathlib import Path
 from types import ModuleType
+from dataclasses import KW_ONLY, dataclass
 from typing import TypedDict
+
+import pytest
 
 _COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "smart_sniffer"
 
@@ -43,7 +46,8 @@ device_link = _load("device_link.py")
 
 
 class DeviceInfoOld(TypedDict, total=False):
-    """DeviceInfo as it is at the declared floor, 2024.4.0."""
+    """DeviceInfo as it is at the declared floor, 2024.4.0, and up to 2026.7:
+    a TypedDict without via_device_id."""
 
     identifiers: set
     name: str
@@ -51,12 +55,43 @@ class DeviceInfoOld(TypedDict, total=False):
 
 
 class DeviceInfoNew(TypedDict, total=False):
-    """DeviceInfo from 2026.8.0, which carries both."""
+    """DeviceInfo from 2026.8.0 to 2026.10, a TypedDict carrying both."""
 
     identifiers: set
     name: str
     via_device: tuple
     via_device_id: str
+
+
+class _DeprecatedKeys:
+    """Home Assistant 2026.12's shim for the TypedDict key attributes of the
+    DeviceInfo dataclass: a class attribute whose every read logs a
+    deprecation warning. This one records the read."""
+
+    reads: list[str] = []
+
+    def __init__(self, name):
+        self.name = name
+
+    def __get__(self, instance, owner):
+        _DeprecatedKeys.reads.append(self.name)
+        return frozenset({"identifiers", "name", "via_device_id"})
+
+
+@dataclass(eq=False, repr=False, slots=True)
+class DeviceInfoDataclass:
+    """DeviceInfo from 2026.11, a slotted keyword-only dataclass, with the
+    deprecated key attributes 2026.12 gives it."""
+
+    _: KW_ONLY
+    identifiers: set | None = None
+    name: str | None = None
+    via_device_id: str | None = None
+    via_device: tuple | None = None
+
+
+DeviceInfoDataclass.__required_keys__ = _DeprecatedKeys("__required_keys__")
+DeviceInfoDataclass.__optional_keys__ = _DeprecatedKeys("__optional_keys__")
 
 
 # --- Which key the installed core understands --------------------------------
@@ -70,6 +105,27 @@ def test_floor_device_info_does_not():
     assert device_link.supports_via_device_id(DeviceInfoOld) is False
 
 
+def test_the_dataclass_device_info_supports_via_device_id():
+    assert device_link.supports_via_device_id(DeviceInfoDataclass) is True
+
+
+def test_no_deprecated_key_attribute_is_read():
+    """From 2026.12 reading __required_keys__ or __optional_keys__ of
+    DeviceInfo logs a deprecation warning, once per entity setup (#80)."""
+    _DeprecatedKeys.reads.clear()
+    for cls in (DeviceInfoDataclass, DeviceInfoNew, DeviceInfoOld):
+        device_link.supports_via_device_id(cls)
+    assert _DeprecatedKeys.reads == []
+    # The recorder works: a read is seen.
+    assert "via_device_id" in DeviceInfoDataclass.__required_keys__
+    assert _DeprecatedKeys.reads == ["__required_keys__"]
+    source = (_COMPONENT / "device_link.py").read_text()
+    code = "\n".join(line for line in source.splitlines()
+                     if not line.lstrip().startswith(("#", '"""')))
+    assert not re.search(r"""getattr\([^)]*["']__(required|optional)_keys__""", code)
+    assert not re.search(r"\.__(required|optional)_keys__", code)
+
+
 def test_an_unreadable_device_info_is_treated_as_old():
     """Detection must never raise: a shape this code cannot read falls back to
     the form every supported release accepts."""
@@ -79,8 +135,19 @@ def test_an_unreadable_device_info_is_treated_as_old():
         def __annotations__(self):
             raise RuntimeError("annotations are not readable here")
 
+    class Raising(type):
+        def __getattribute__(cls, name):
+            if name == "__annotations__":
+                raise NameError("an annotation names something undefined")
+            return super().__getattribute__(name)
+
+    class Lazy(metaclass=Raising):
+        pass
+
     assert device_link.supports_via_device_id(Awkward) is False
     assert device_link.supports_via_device_id(object()) is False
+    assert device_link.supports_via_device_id(Lazy) is False
+    assert device_link.supports_via_device_id(None) is False
 
 
 # --- The link itself ---------------------------------------------------------
@@ -281,3 +348,16 @@ def test_no_deprecated_registry_call_outside_the_helpers():
         assert "remove_config_entry_id" not in text, path.name
         assert "async_get_device(" not in text, path.name
         assert "device.config_entries" not in text, path.name
+
+
+def test_the_installed_home_assistant_is_read_right(caplog):
+    """Against the DeviceInfo of the Home Assistant installed here, when there
+    is one: via_device_id from 2026.8, and no deprecation logged."""
+    pytest.importorskip("homeassistant")
+    from homeassistant.const import MAJOR_VERSION, MINOR_VERSION  # noqa: PLC0415
+    from homeassistant.helpers.device_registry import DeviceInfo  # noqa: PLC0415
+
+    with caplog.at_level("WARNING"):
+        supported = device_link.supports_via_device_id(DeviceInfo)
+    assert supported is ((MAJOR_VERSION, MINOR_VERSION) >= (2026, 8))
+    assert "deprecated" not in caplog.text

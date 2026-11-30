@@ -31,17 +31,16 @@ from .const import AGENT_DEVICE_ID, DOMAIN
 def supports_via_device_id(device_info_cls: Any) -> bool:
     """Whether this Home Assistant's DeviceInfo accepts via_device_id.
 
-    DeviceInfo is a TypedDict. Its keys are read from __required_keys__ and
-    __optional_keys__, falling back to __annotations__, because which of those a
-    TypedDict exposes has moved around between Python versions.
+    DeviceInfo was a TypedDict until 2026.10 and is a dataclass from 2026.11.
+    Both list their keys in the class's own __annotations__, so that is the
+    one place read. __required_keys__ and __optional_keys__ are not read: on
+    the dataclass they are a compatibility shim that logs a deprecation
+    warning on every read from 2026.12 and goes in 2027.12 (#80).
     """
-    keys: set[str] = set()
-    for attribute in ("__required_keys__", "__optional_keys__", "__annotations__"):
-        try:
-            keys |= set(getattr(device_info_cls, attribute, ()) or ())
-        except Exception:  # noqa: BLE001 - a lazily evaluated annotation may raise
-            continue
-    return "via_device_id" in keys
+    try:
+        return "via_device_id" in (getattr(device_info_cls, "__annotations__", None) or {})
+    except Exception:  # noqa: BLE001 - a lazily evaluated annotation may raise
+        return False
 
 
 def link_for(
