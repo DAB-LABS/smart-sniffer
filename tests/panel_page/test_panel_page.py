@@ -277,6 +277,42 @@ def test_details_and_thresholds_save_into_the_entry(page):
     assert not p.errors, p.errors
 
 
+def test_a_threshold_above_a_billion_is_refused_with_a_message(page):
+    """#76: a huge value is refused in the page, saves nothing, and Home
+    Assistant's own answer (a value sent some other way) says why too."""
+    p = page()
+    card = p.card("Reallocated sectors")
+    card.locator("button.chev").click()
+    card.locator("table.attrs").first.wait_for()
+    card.locator("button.tune").click()
+    field = card.locator("input.thr-in").first
+    field.wait_for()
+    before = _state(p.base)["entries"]["01NAS00000000000000000000B"].get("thresholds")
+    field.fill("10000000000000000000000")
+    card.get_by_role("button", name="Save", exact=True).click()
+    err = card.locator(".thr-err")
+    assert p.wait(lambda: "a whole number from 0 to 1,000,000,000." in err.inner_text()), err.inner_text()
+    assert card.locator("button.tune[aria-pressed='true']").count() == 1  # still editing
+    assert _state(p.base)["entries"]["01NAS00000000000000000000B"].get("thresholds") == before
+    # The command itself refuses it, with the same words.
+    cards = _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/cards"})["result"]
+    card_id = next(item["card_id"] for m in cards["machines"] for item in m["data"]["items"]
+                   if item.get("verdict") and item["verdict"]["limits"]
+                   and "Reallocated" in json.dumps(item["verdict"]["reasons"]))
+    answer = _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/thresholds/set",
+                                        "card_id": card_id,
+                                        "values": {"Reallocated Sector Count": 1e22}})
+    assert answer["error"]["code"] == "invalid_format"
+    assert "a threshold is a whole number from 0 to 1,000,000,000" in answer["error"]["message"]
+    # The largest saves.
+    field.fill("1000000000")
+    card.get_by_role("button", name="Save", exact=True).click()
+    assert p.wait(lambda: card.locator("button.tune[aria-pressed='false']").count() == 1)
+    stored = _state(p.base)["entries"]["01NAS00000000000000000000B"].get("thresholds") or {}
+    assert 1000000000 in [v for values in stored.values() for v in values.values()]
+    assert not p.errors, p.errors
+
+
 def test_hide_and_show_again_through_the_eye(page):
     p = page()
     card = p.card("Samsung SSD 870 EVO")

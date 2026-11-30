@@ -103,6 +103,8 @@ const dec = decodeURIComponent;
 const BRIDGE = window.ssBridge || (window.frameElement && window.frameElement.ssBridge) || null;
 const WS = 'smart_sniffer/panel/';
 // Websocket error codes as the HTTP statuses the page's messages expect.
+// The largest threshold the integration stores (panel_view.THRESHOLD_MAX, #76).
+const THR_MAX = 1000000000;
 const WS_STATUS = { not_found: 404, not_an_agent: 404, unauthorized: 403, invalid_format: 400, bad_request: 400,
   panel_state_newer: 409, fixed_name: 409, cannot_remove: 409, nothing_flagged: 409, home_assistant_error: 502,
   not_answering: 504, password_refused: 422, too_many_attempts: 429, replica_cap: 409, invalid_replica: 422, too_large: 413,
@@ -1806,6 +1808,7 @@ function cc() {
       for (const l of this.thrRows(c)) {
         const text = String(t.values[l.label] ?? '').trim();
         if (!/^\d+$/.test(text)) { t.err = `${l.name}: a whole number from 0 up.`; return; }
+        if (Number(text) > THR_MAX) { t.err = `${l.name}: a whole number from 0 to ${this.num(THR_MAX)}.`; return; }
         values[l.label] = Number(text);
       }
       t.err = '';

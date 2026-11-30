@@ -47,6 +47,7 @@ from .device_removal import (
 from .coordinator import AgentHealthCoordinator, SmartSnifferCoordinator, \
     dismiss_entry_notifications
 from .panel_data import SIGNAL_PANEL_UPDATE, panel_data, utc_text
+from .panel_view import THRESHOLD_MAX, clean_stored_thresholds
 from .source import agent_address, is_replica_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -220,6 +221,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # removed (with a one-time note) instead.
         replica_mod.async_schedule_legacy_removal(hass)
         raise ConfigEntryNotReady("Replicas moved into the integration")
+    _fix_stored_thresholds(hass, entry)
     # The Replica machine (v0.9) reads the replica engine in process.
     source = await replica_mod.async_source(hass, entry) if is_replica_data(entry.data) else None
 
@@ -421,6 +423,25 @@ def _settings(entry: ConfigEntry) -> tuple[Any, ...]:
         if k not in ENTRY_IDENTITY_KEYS and k != "thresholds"
     }
     return (entry.title, entry.unique_id, data, dict(entry.options))
+
+
+def _fix_stored_thresholds(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Bring every stored threshold within 0 to THRESHOLD_MAX (#76).
+
+    Before 1.1 nothing capped a threshold, and Home Assistant writes all
+    config entries in one file with an encoder that refuses integers beyond
+    64 bits: one huge value kept every integration's settings from being
+    saved. A value stored that way (or by hand) is lowered to THRESHOLD_MAX
+    here, before anything reads it; one below 0 is dropped.
+    """
+    fixed = clean_stored_thresholds(entry.data.get("thresholds"))
+    if fixed is None:
+        return
+    _LOGGER.warning(
+        "A stored threshold of %s was outside 0 to %s and has been corrected",
+        entry.title, f"{THRESHOLD_MAX:,}",
+    )
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "thresholds": fixed})
 
 
 def _thresholds(entry: ConfigEntry) -> dict[str, Any]:

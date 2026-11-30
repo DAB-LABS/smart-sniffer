@@ -82,6 +82,7 @@ from .attention import (
     prefill_thresholds,
     reading_placeholders,
 )
+from .panel_view import THRESHOLD_MAX, clean_overrides
 from .const import (
     DISCOVERY_CONTEXT,
     CONF_FORCE_UPDATE,
@@ -1335,7 +1336,9 @@ class SmartSnifferOptionsFlow(OptionsFlowWithConfigEntry):
         readings = current_readings(drive_data)
 
         if user_input is not None:
-            chosen = overrides_from_form(labels, user_input)
+            # The selector refuses a value above THRESHOLD_MAX; this keeps a
+            # form submitted some other way from storing one either (#76).
+            chosen = clean_overrides(overrides_from_form(labels, user_input))
 
             data = {**self.config_entry.data}
             thresholds = {**(data.get("thresholds") or {})}
@@ -1349,12 +1352,14 @@ class SmartSnifferOptionsFlow(OptionsFlowWithConfigEntry):
             return self.async_create_entry(title="", data={})
 
         prefill = prefill_thresholds(
-            drive_data, get_thresholds(self.config_entry, drive_id)
+            drive_data, clean_overrides(get_thresholds(self.config_entry, drive_id))
         )
         schema = vol.Schema(
             {
                 vol.Optional(label, default=prefill[label]): NumberSelector(
-                    NumberSelectorConfig(min=0, step=1, mode=NumberSelectorMode.BOX)
+                    NumberSelectorConfig(
+                        min=0, max=THRESHOLD_MAX, step=1, mode=NumberSelectorMode.BOX
+                    )
                 )
                 for label in form_order(labels, readings)
             }

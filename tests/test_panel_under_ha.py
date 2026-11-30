@@ -231,6 +231,86 @@ def test_thresholds_are_written_to_the_entry_and_judged_at_once(tmp_path, monkey
     run(tmp_path, body, monkeypatch)
 
 
+def _entries_can_be_saved(hass):
+    """What Home Assistant writes to core.config_entries, through its own
+    encoder, which refuses integers beyond 64 bits (#76)."""
+    from homeassistant.helpers.json import json_bytes  # noqa: PLC0415
+
+    json_bytes(hass.config_entries._data_to_save())
+
+
+def _attention_drive(cards):
+    return next(i for i in _machines(cards)[NAS]["data"]["items"]
+                if i.get("verdict") and i["verdict"]["state"] == "YES"
+                and "Reallocated" in json.dumps(i["verdict"]["reasons"]))
+
+
+def test_a_threshold_above_a_billion_is_refused_and_saving_still_works(tmp_path, monkeypatch):
+    async def body(hass, board, conn):
+        drive = _attention_drive(await H.call(hass, conn, "cards"))
+        label = "Reallocated Sector Count"
+        before = dict(hass.config_entries.async_get_entry(NAS).data)
+        for huge in (1e22, 10**22, 10**9 + 1):
+            with pytest.raises(H.WsError) as err:
+                await H.call(hass, conn, "thresholds/set", card_id=drive["card_id"],
+                             values={label: huge})
+            assert err.value.code == "invalid_format"
+            assert "a threshold is a whole number from 0 to 1,000,000,000" in err.value.message
+        assert dict(hass.config_entries.async_get_entry(NAS).data) == before
+        _entries_can_be_saved(hass)
+        # The largest is accepted.
+        answer = await H.call(hass, conn, "thresholds/set", card_id=drive["card_id"],
+                              values={label: 10**9})
+        assert next(lab for lab in answer["labels"] if lab["label"] == label)["value"] == 10**9
+        assert hass.config_entries.async_get_entry(NAS).data["thresholds"][drive["id"]][label] == 10**9
+        _entries_can_be_saved(hass)
+    run(tmp_path, body, monkeypatch)
+
+
+def test_a_stored_huge_threshold_is_not_written_back(tmp_path, monkeypatch):
+    """A value stored before the limit (or by hand) is read as the largest,
+    and a save of another threshold of the drive does not carry it over."""
+    async def body(hass, board, conn):
+        drive = _attention_drive(await H.call(hass, conn, "cards"))
+        entry = hass.config_entries.async_get_entry(NAS)
+        other = {"Command Timeout": 1e22}
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "thresholds": {drive["id"]: other, "elsewhere": {"X": 3}}})
+        got = await H.call(hass, conn, "thresholds/get", card_id=drive["card_id"])
+        timeout = next(lab for lab in got["labels"] if lab["label"] == "Command Timeout")
+        assert timeout["value"] == 10**9 and timeout["overridden"]
+        await H.call(hass, conn, "thresholds/set", card_id=drive["card_id"],
+                     values={"Reallocated Sector Count": 50})
+        stored = hass.config_entries.async_get_entry(NAS).data["thresholds"]
+        assert stored[drive["id"]]["Reallocated Sector Count"] == 50
+        assert all(isinstance(v, int) and v <= 10**9 for v in stored[drive["id"]].values())
+        assert stored["elsewhere"] == {"X": 3}
+        _entries_can_be_saved(hass)
+    run(tmp_path, body, monkeypatch)
+
+
+def test_accept_refuses_a_reading_above_the_largest_threshold(tmp_path, monkeypatch):
+    async def body(hass, board, conn):
+        drive = _attention_drive(await H.call(hass, conn, "cards"))
+        real = H.panel_ws._limits
+
+        def huge(*args, **kwargs):
+            limits = real(*args, **kwargs)
+            for lim in limits:
+                if lim["flagged"]:
+                    lim["reading"] = 10**12
+            return limits
+
+        monkeypatch.setattr(H.panel_ws, "_limits", huge)
+        before = dict(hass.config_entries.async_get_entry(NAS).data)
+        with pytest.raises(H.WsError) as err:
+            await H.call(hass, conn, "thresholds/accept", card_id=drive["card_id"])
+        assert err.value.code == "bad_request"
+        assert "more than the largest threshold, 1,000,000,000" in err.value.message
+        assert dict(hass.config_entries.async_get_entry(NAS).data) == before
+    run(tmp_path, body, monkeypatch)
+
+
 def test_card_file_and_agentic(tmp_path, monkeypatch):
     async def body(hass, board, conn):
         cards = await H.call(hass, conn, "cards")

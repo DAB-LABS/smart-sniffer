@@ -400,3 +400,77 @@ def test_async_migrate_entry_loads_every_1x_and_refuses_2(version, minor, loads,
 def test_the_flow_is_version_1_minor_1():
     assert config_flow.SmartSnifferConfigFlow.VERSION == 1
     assert config_flow.SmartSnifferConfigFlow.MINOR_VERSION == 1
+
+
+# ── The largest threshold (#76) ─────────────────────────────────────────────
+# Home Assistant writes every config entry in one file, with an encoder that
+# refuses integers beyond 64 bits: one threshold of 1e22 stopped every
+# integration's settings from being saved.
+
+
+def _entries_can_be_saved(hass):
+    from homeassistant.helpers.json import json_bytes  # noqa: PLC0415
+
+    json_bytes(hass.config_entries._data_to_save())
+
+
+async def _threshold_form(h):
+    flow = config_flow.SmartSnifferOptionsFlow(h.entry)
+    flow.hass = h.hass
+    flow.handler = h.entry.entry_id
+    flow.flow_id = "options"
+    flow._threshold_drive_id = DRIVE
+    result = await flow.async_step_threshold_form(None)
+    assert result["type"] == "form", result
+    return flow, result["data_schema"]
+
+
+def test_the_threshold_form_refuses_a_value_above_a_billion(tmp_path, agent, notes):
+    import voluptuous as vol  # noqa: PLC0415
+
+    async def body(hass):
+        h = await _set_up(hass)
+        _, schema = await _threshold_form(h)
+        # The schema is what Home Assistant's flow manager checks a submitted
+        # form against before the step sees it.
+        for huge in (1e22, 10**22, 10**9 + 1):
+            with pytest.raises(vol.Invalid) as err:
+                schema({WEAR: huge})
+            assert "too large" in str(err.value)
+        assert schema({WEAR: 10**9})[WEAR] == 10**9
+        assert "thresholds" not in h.entry.data
+        _entries_can_be_saved(hass)
+    _run(tmp_path, body)
+
+
+def test_a_huge_value_reaching_the_threshold_step_is_stored_as_the_largest(tmp_path, agent, notes):
+    async def body(hass):
+        h = await _set_up(hass)
+        await h.options("threshold_form", {WEAR: 1e22}, drive_id=DRIVE)
+        assert h.entry.data["thresholds"] == {DRIVE: {WEAR: 10**9}}
+        _entries_can_be_saved(hass)
+    _run(tmp_path, body)
+
+
+def test_a_stored_huge_threshold_is_corrected_when_the_entry_sets_up(tmp_path, agent, notes, caplog):
+    async def body(hass):
+        stored = {DRIVE: {WEAR: 10**22, "Command Timeout": -5}, "other": {WEAR: 40}}
+        h = await _set_up(hass, thresholds=stored)
+        assert h.entry.data["thresholds"] == {DRIVE: {WEAR: 10**9}, "other": {WEAR: 40}}
+        assert "outside 0 to 1,000,000,000 and has been corrected" in caplog.text
+        _entries_can_be_saved(hass)
+        assert _attention(h)[0] == "no"  # wear at 50%, alert at a billion
+        # The options form opens on the corrected value.
+        _, schema = await _threshold_form(h)
+        assert schema({})[WEAR] == 10**9
+        assert h.reloads == []
+    _run(tmp_path, body)
+
+
+def test_thresholds_in_range_are_not_rewritten_at_setup(tmp_path, agent, notes, caplog):
+    async def body(hass):
+        stored = {DRIVE: {WEAR: 40, "Junk": "abc"}}
+        h = await _set_up(hass, thresholds=stored)
+        assert h.entry.data["thresholds"] == stored
+        assert "has been corrected" not in caplog.text
+    _run(tmp_path, body)

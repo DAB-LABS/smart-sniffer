@@ -154,3 +154,50 @@ def test_device_statistics_rows_only_stand_in_for_a_missing_attribute():
     assert not [r for r in view["rows"] if r["key"].endswith("_devstat")]
     assert view["devstat"] == "present"
     assert {p["number"] for p in drive["device_statistics"]["pages"]} == {1, 4, 5, 6, 7}
+
+
+# ── The largest threshold (#76) ───────────────────────────────────────────
+# Home Assistant writes every config entry in one file, with an encoder that
+# refuses integers beyond 64 bits: one threshold of 1e22 stopped every
+# integration's settings from being saved.
+
+
+def test_the_largest_threshold_is_a_billion():
+    assert panel_view.THRESHOLD_MAX == 10**9
+
+
+@pytest.mark.parametrize(("raw", "kept"), [
+    (5, 5), ("7", 7), (0, 0), (10**9, 10**9), (12.0, 12),
+    (10**9 + 1, 10**9), (10**22, 10**9), (1e22, 10**9), ("10000000000000000000000", 10**9),
+    (-1, None), (-1e22, None), (float("inf"), None), (float("nan"), None),
+    (True, None), (None, None), ("1e22", None), ("many", None), ([], None),
+])
+def test_a_threshold_is_lowered_to_the_largest_or_dropped(raw, kept):
+    assert panel_view.clean_threshold(raw) == kept
+
+
+def test_clean_overrides_keeps_every_value_within_range():
+    cleaned = panel_view.clean_overrides({"A": 1e22, "B": 3, "C": -4, "D": float("inf"), "": 1})
+    assert cleaned == {"A": 10**9, "B": 3}
+    # What is left is something Home Assistant's encoder writes.
+    assert all(isinstance(v, int) and 0 <= v < 2**63 for v in cleaned.values())
+
+
+def test_a_stored_map_in_range_is_left_exactly_as_it_is():
+    stored = {"d1": {"A": 5, "B": "junk"}, "d2": "not a dict", "d3": {"C": 10**9}}
+    assert panel_view.clean_stored_thresholds(stored) is None
+    assert panel_view.clean_stored_thresholds(None) is None
+    assert panel_view.clean_stored_thresholds([1]) is None
+
+
+def test_a_stored_map_out_of_range_is_fixed_and_the_rest_kept():
+    stored = {"d1": {"A": 10**22, "B": 4, "C": "junk"},
+              "d2": {"A": 7},
+              "d3": {"A": -3},
+              "d4": {"A": float("inf"), "B": "99999999999999999999"}}
+    fixed = panel_view.clean_stored_thresholds(stored)
+    assert fixed == {"d1": {"A": 10**9, "B": 4, "C": "junk"},
+                     "d2": {"A": 7},
+                     "d4": {"B": 10**9}}
+    assert stored["d1"]["A"] == 10**22  # the caller's map is not changed
+    json.dumps(fixed)

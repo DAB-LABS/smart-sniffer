@@ -68,6 +68,7 @@ from .panel_net import ScanRefused, async_add, async_check, parse_block
 from .panel_state import PanelStateNewer, clean_name
 from .panel_view import (
     HA_REMOVAL_MODES,
+    THRESHOLD_MAX,
     accept_value,
     card_list,
     clean_overrides,
@@ -468,9 +469,14 @@ async def _ha_remove(hass: HomeAssistant, entry: ConfigEntry, mode: str,
     return None
 
 
+# A threshold the panel may set: a whole number from 0 to THRESHOLD_MAX (#76).
+THRESHOLD_TOO_LARGE = f"a threshold is a whole number from 0 to {THRESHOLD_MAX:,}"
+THRESHOLD_VALUE = vol.All(vol.Coerce(int), vol.Range(min=0, max=THRESHOLD_MAX,
+                                                     msg=THRESHOLD_TOO_LARGE))
+
+
 @_command({"type": "thresholds/set", vol.Required("card_id"): CARD_ID,
-           vol.Required("values"): vol.Schema({cv.string: vol.All(vol.Coerce(int),
-                                                                   vol.Range(min=0))})})
+           vol.Required("values"): vol.Schema({cv.string: THRESHOLD_VALUE})})
 async def ws_thresholds_set(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Save a drive's thresholds into its entry (only values that differ
     from the default), read-modify-write of that drive alone. The entry's
@@ -509,6 +515,10 @@ async def ws_thresholds_accept(hass: HomeAssistant, msg: dict[str, Any]) -> dict
     if not flagged:
         raise _Refused("nothing_flagged", "no reading of this drive is flagged")
     values = {lim["label"]: accept_value(int(lim["reading"]), lim["compare"]) for lim in flagged}
+    too_large = [lim for lim in flagged if values[lim["label"]] > THRESHOLD_MAX]
+    if too_large:
+        raise _Refused("bad_request", f"{too_large[0]['name']} reads more than the largest "
+                                      f"threshold, {THRESHOLD_MAX:,}")
     return await ws_thresholds_set.panel_func(hass, {"card_id": msg["card_id"], "values": values})
 
 

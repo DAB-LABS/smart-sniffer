@@ -103,17 +103,83 @@ def accept_value(reading: int, compare: str) -> int:
     return reading + 1 if compare == "ge" else reading
 
 
+# The largest threshold that can be set or stored (#76). Home Assistant writes
+# every config entry in one file through a JSON encoder that refuses integers
+# beyond 64 bits, so one huge threshold stopped every integration's settings
+# from being saved. No reading this integration judges comes near a billion.
+THRESHOLD_MAX = 10**9
+
+
+def clean_threshold(value: Any) -> int | None:
+    """A threshold as an int from 0 to THRESHOLD_MAX, or None to drop it.
+
+    Above THRESHOLD_MAX it is lowered to THRESHOLD_MAX, which keeps what the
+    user meant (never alert); below 0, or not a whole number at all, it goes.
+    """
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if number < 0:
+        return None
+    return min(number, THRESHOLD_MAX)
+
+
 def clean_overrides(raw: Any) -> dict[str, int]:
-    """{label: int} from stored data; anything else is dropped."""
+    """{label: int} from stored data, each from 0 to THRESHOLD_MAX; anything
+    else is dropped."""
     out: dict[str, int] = {}
     if isinstance(raw, dict):
         for label, value in raw.items():
-            if isinstance(label, str) and label and not isinstance(value, bool):
-                try:
-                    out[label] = int(value)
-                except (TypeError, ValueError):
-                    continue
+            if isinstance(label, str) and label:
+                number = clean_threshold(value)
+                if number is not None:
+                    out[label] = number
     return out
+
+
+def _out_of_range(value: Any) -> bool:
+    """A stored number this integration would not store today: above
+    THRESHOLD_MAX, below 0, or not finite, also when written as a string of
+    digits. Other junk is left alone; reading it already falls back to the
+    default."""
+    if isinstance(value, str):
+        try:
+            value = int(value.strip())
+        except ValueError:
+            return False
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return not 0 <= value <= THRESHOLD_MAX  # NaN compares False: out of range
+
+
+def clean_stored_thresholds(raw: Any) -> dict[str, Any] | None:
+    """The entry's whole thresholds map with every out-of-range number fixed
+    (as clean_threshold does), or None when nothing needs fixing. Run when an
+    entry is set up, so a value stored before the limit existed, or by hand,
+    cannot stop Home Assistant saving config entries again."""
+    if not isinstance(raw, dict):
+        return None
+    fixed: dict[str, Any] = {}
+    changed = False
+    for drive_id, values in raw.items():
+        if not isinstance(values, dict) or not any(map(_out_of_range, values.values())):
+            fixed[drive_id] = values
+            continue
+        changed = True
+        kept: dict[str, Any] = {}
+        for label, value in values.items():
+            if not _out_of_range(value):
+                kept[label] = value
+                continue
+            number = clean_threshold(value)
+            if number is not None:
+                kept[label] = number
+        if kept:
+            fixed[drive_id] = kept
+    return fixed if changed else None
 
 
 def threshold_limits(drive: dict[str, Any], overrides: dict[str, int]) -> list[dict[str, Any]]:
