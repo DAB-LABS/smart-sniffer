@@ -20,6 +20,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 _COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "smart_sniffer"
 _PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
 
@@ -252,3 +254,93 @@ def test_the_data_volume_sensors_have_names():
     names = _load("strings.json")["entity"]["sensor"]
     assert names["data_written"] == {"name": "Data Written"}
     assert names["data_read"] == {"name": "Data Read"}
+
+
+# v1.1: every translation file, not only English (#74)
+# -------------------------------------------------------------------------
+# Home Assistant fills a translation's {placeholders} by name. One that is
+# renamed or translated ("{nom d'hôte}") is not filled: the frontend shows a
+# formatjs error instead of the text and logs it on every render. So each
+# string must carry exactly the placeholders its English one does.
+
+_ANY_PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_TRANSLATIONS = sorted((_COMPONENT / "translations").glob("*.json"))
+
+
+def _placeholders(text: str) -> list[str]:
+    return sorted(_ANY_PLACEHOLDER.findall(text))
+
+
+def _flat(node: dict) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for key, value in node.items():
+        if isinstance(value, dict):
+            out.update({f"{key}.{k}": v for k, v in _flat(value).items()})
+        else:
+            out[key] = value
+    return out
+
+
+def _placeholder_mismatches(english: dict, other: dict) -> list[str]:
+    en, tr = _flat(english), _flat(other)
+    return [
+        f"{key}: {_placeholders(tr[key])} != {_placeholders(en[key])}"
+        for key in sorted(set(en) & set(tr))
+        if isinstance(tr[key], str) and _placeholders(tr[key]) != _placeholders(en[key])
+    ]
+
+
+def test_there_is_a_french_translation():
+    assert [path.name for path in _TRANSLATIONS] == ["en.json", "fr.json"]
+
+
+@pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
+def test_every_translation_is_utf8_json(path):
+    raw = path.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "no byte order mark"
+    assert b"\r" not in raw, "Unix line endings"
+    assert raw.endswith(b"\n")
+    assert isinstance(json.loads(raw.decode("utf-8")), dict)
+
+
+@pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
+def test_every_translation_has_exactly_the_english_keys(path):
+    english = _flat(_load("translations/en.json"))
+    other = _flat(_load(f"translations/{path.name}"))
+    assert sorted(set(english) - set(other)) == []
+    assert sorted(set(other) - set(english)) == []
+    assert [k for k, v in other.items() if not (isinstance(v, str) and v.strip())] == []
+
+
+@pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
+def test_every_translation_keeps_the_english_placeholders(path):
+    english = _load("translations/en.json")
+    assert _placeholder_mismatches(english, _load(f"translations/{path.name}")) == []
+
+
+@pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
+def test_every_translation_passes_the_english_slot_and_url_rules(path):
+    strings = _load(f"translations/{path.name}")
+    assert _unfilled(strings, _floor()) == []
+    assert [p for p, text in _walk(strings) if _URL.search(text)] == []
+
+
+def test_the_placeholder_guard_bites_on_what_the_french_file_first_had():
+    """The four mistakes in the file attached to #74, put back into a copy."""
+    english = _load("translations/en.json")
+    french = copy.deepcopy(_load("translations/fr.json"))
+    french["config"]["flow_title"] = "Renifleur SMART ({nom d'hôte})"
+    form = french["options"]["step"]["threshold_form"]["data_description"]
+    form["Current Pending Sector Count"] = form["Current Pending Sector Count"].replace(
+        "current_pending", "current_ending")
+    issue = french["issues"]["agent_outdated"]
+    issue["description"] = issue["description"].replace("{install_url}", "{url_installation}")
+    remove = french["exceptions"]["remove_agent_device"]
+    remove["message"] = remove["message"].replace("{host}", "{hôte}", 1)
+    found = _placeholder_mismatches(english, french)
+    assert [line.split(":")[0] for line in found] == [
+        "config.flow_title",
+        "exceptions.remove_agent_device.message",
+        "issues.agent_outdated.description",
+        "options.step.threshold_form.data_description.Current Pending Sector Count",
+    ]

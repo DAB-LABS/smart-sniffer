@@ -1,0 +1,243 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Se connecter à l'agent SMART Sniffer",
+        "description": "Saisissez les détails de connexion de l'agent SMART Sniffer exécuté sur la machine cible.",
+        "data": {
+          "host": "Hôte",
+          "port": "Port",
+          "token": "Jeton au porteur (facultatif)",
+          "scan_interval": "Intervalle d'interrogation (secondes)"
+        },
+        "data_description": {
+          "host": "Adresse IP ou nom d'hôte de la machine exécutant l'agent SMART Sniffer.",
+          "port": "Port HTTP sur lequel l'agent écoute (9099 par défaut).",
+          "token": "Laissez vide si l’agent n’a pas d’authentification configurée.",
+          "scan_interval": "À quelle fréquence interroger l'agent pour obtenir des données SMART mises à jour."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Agent renifleur SMART découvert",
+        "description": "Agent trouvé sur **{hostname}** ({host} :{port}) avec {drives} lecteur(s).{agent_version_warning}",
+        "data": {
+          "token": "Jeton du porteur"
+        },
+        "data_description": {
+          "token": "Entrez le jeton du porteur si l'authentification est activée sur cet agent. Sinon, laissez vide."
+        }
+      },
+      "hassio_confirm": {
+        "title": "SMART Sniffer sur cette boîte",
+        "description": "Créer des capteurs et des alertes pour **{label}** ? L'{app} lit les lecteurs de cette boîte avec son agent sur {host} : {port}.",
+        "data": {
+          "token": "Jeton du porteur"
+        },
+        "data_description": {
+          "token": "Le mot de passe de l'agent, si l'application en définit un. Sinon, laissez vide."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Mot de passe de l'agent SMART Sniffer",
+        "description": "L'agent de {host} ({name}) a refusé son mot de passe ou en veut un. Entrez le jeton du fichier de configuration de l'agent sur cette machine.",
+        "data": {
+          "token": "Jeton du porteur"
+        },
+        "data_description": {
+          "token": "La ligne token: dans le fichier de configuration de l'agent."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossible de se connecter à l'agent SMART Sniffer. Vérifiez l'hôte, le port et le jeton.",
+      "unknown": "Une erreur inattendue s'est produite.",
+      "invalid_auth": "L'agent a refusé le mot de passe. Entrez le jeton du fichier de configuration de l'agent sur cette machine.",
+      "too_many_attempts": "Trop de mots de passe erronés : l'agent fait attendre Home Assistant. Réessayez dans une minute."
+    },
+    "abort": {
+      "already_configured": "Cet agent SMART Sniffer est déjà configuré.",
+      "reauth_successful": "Le mot de passe a été enregistré et l'agent répond avec.",
+      "reauth_entry_gone": "Cet agent a été supprimé de Home Assistant.",
+      "cannot_connect": "Impossible de se connecter à l'agent SMART Sniffer.",
+      "replicas_moved": "Les répliques ont été intégrées à l'intégration. Créez-les à nouveau à partir de + > Réplique dans SMART Sniffer.",
+      "replica_exists": "SMART Sniffer possède déjà sa machine Replica."
+    },
+    "flow_title": "Renifleur SMART ({hostname})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Renifleur INTELLIGENT",
+        "menu_options": {
+          "settings": "Paramètres de connexion et d'interrogation",
+          "thresholds": "Seuils d'alerte"
+        }
+      },
+      "settings": {
+        "title": "Paramètres du renifleur SMART",
+        "description": "Ajustez les paramètres de connexion et d’interrogation. L'hôte ne peut pas être modifié. Pour le modifier, supprimez et rajoutez l'intégration.",
+        "data": {
+          "port": "Port",
+          "token": "Jeton du porteur",
+          "scan_interval": "Intervalle d'interrogation (secondes)",
+          "force_update": "Écrivez une valeur sur chaque sondage"
+        },
+        "data_description": {
+          "port": "Port HTTP sur lequel l'agent écoute.",
+          "token": "Laissez vide si l’agent n’a pas d’authentification configurée.",
+          "scan_interval": "À quelle fréquence interroger les données SMART mises à jour (en secondes).",
+          "force_update": "Activez pour InfluxDB, Prometheus ou Grafana. Enregistre un point de données sur chaque sondage même lorsque la valeur n'a pas changé. Sinon, laissez cette option pour réduire la taille de la base de données de l'enregistreur."
+        }
+      },
+      "thresholds": {
+        "title": "Choisissez un lecteur",
+        "description": "Les seuils d'alerte sont définis par lecteur.",
+        "data": {
+          "drive_id": "Conduire"
+        }
+      },
+      "threshold_form": {
+        "title": "Seuils pour {drive}",
+        "description": "Un seuil est la valeur que ce lecteur est autorisé à atteindre avant de déclencher une alerte.\nDéfinissez le nombre de dégâts sur sa valeur actuelle pour accepter les dégâts que vous connaissez déjà et être informé uniquement s'ils s'aggravent. L'usure et les pièces de rechange sont censées bouger, alors laissez celles qui sont proches de leurs valeurs par défaut.\nTapez la valeur par défaut pour effacer un seuil.",
+        "data": {
+          "Command Timeout": "Expiration du délai de commande",
+          "Current Pending Sector Count": "Nombre actuel de secteurs en attente",
+          "NVMe Media Errors": "Erreurs de support NVMe",
+          "NVMe Spare Warn Below": "Avertissement de rechange NVMe ci-dessous",
+          "Offline Uncorrectable Errors": "Erreurs non corrigibles hors ligne",
+          "Reallocated Event Count": "Nombre d'événements réaffectés",
+          "Reallocated Sector Count": "Nombre de secteurs réaffectés",
+          "Reported Uncorrectable Errors": "Erreurs non corrigibles signalées",
+          "SSD Wear Percent Used": "Pourcentage d'usure du SSD utilisé",
+          "Spin Retry Count": "Nombre de nouvelles tentatives de rotation",
+          "Total Offline Uncorrectable": "Total hors ligne non corrigible",
+          "Uncorrectable Error Count": "Nombre d'erreurs non corrigibles"
+        },
+        "data_description": {
+          "Command Timeout": "Actuellement : **{command_timeout}**\nPar défaut : {command_timeout_default}",
+          "Current Pending Sector Count": "Actuellement : **{current_pending_sector_count}**\nPar défaut : {current_pending_sector_count_default}",
+          "NVMe Media Errors": "Actuellement : **{nvme_media_errors}**\nPar défaut : {nvme_media_errors_default}",
+          "NVMe Spare Warn Below": "Actuellement : **{nvme_spare_warn_below}**\nPar défaut : {nvme_spare_warn_below_default}",
+          "Offline Uncorrectable Errors": "Actuellement : **{offline_uncorrectable_errors}**\nPar défaut : {offline_uncorrectable_errors_default}",
+          "Reallocated Event Count": "Actuellement : **{reallocated_event_count}**\nPar défaut : {reallocated_event_count_default}",
+          "Reallocated Sector Count": "Actuellement : **{reallocated_sector_count}**\nPar défaut : {reallocated_sector_count_default}",
+          "Reported Uncorrectable Errors": "Actuellement : **{reported_uncorrectable_errors}**\nPar défaut : {reported_uncorrectable_errors_default}",
+          "SSD Wear Percent Used": "Actuellement : **{ssd_wear_percent_used}**\nPar défaut : {ssd_wear_percent_used_default}",
+          "Spin Retry Count": "Actuellement : **{spin_retry_count}**\nPar défaut : {spin_retry_count_default}",
+          "Total Offline Uncorrectable": "Actuellement : **{total_offline_uncorrectable}**\nPar défaut : {total_offline_uncorrectable_default}",
+          "Uncorrectable Error Count": "Actuellement : **{uncorrectable_error_count}**\nPar défaut : {uncorrectable_error_count_default}"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossible de se connecter avec les nouveaux paramètres. Vérifiez le port et le jeton.",
+      "unknown": "Une erreur inattendue s'est produite."
+    },
+    "abort": {
+      "no_drives": "L'agent n'a signalé aucun lecteur lisible, il n'y a donc rien sur lequel définir des seuils. Vérifiez que l'agent est joignable et réessayez."
+    }
+  },
+  "services": {
+    "get_drive_data": {
+      "name": "Obtenir des données de conduite",
+      "description": "Renvoie les données SMART entièrement mises en cache pour tous les lecteurs surveillés par un agent SMART Sniffer. Utile pour transmettre des données brutes sur l’état du disque à une IA pour analyse.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrée de configuration",
+          "description": "L'agent SMART Sniffer à interroger."
+        }
+      }
+    }
+  },
+  "issues": {
+    "agent_outdated": {
+      "title": "SMART Sniffer : Mettre à jour l'agent sur {hostname} (v{current_version} → v{min_version})",
+      "description": "L'agent sur **{hostname}** exécute la version **{current_version}**, mais cette intégration nécessite au moins **{min_version}**.\n\nPour mettre à jour, connectez-vous en SSH à l'hôte et exécutez :\n```\ncurl -sSL {install_url} | sudo bash\n```\nLe programme d'installation détectera l'installation existante et mettra à niveau en place. Cette réparation s'effacera automatiquement une fois que l'agent signalera une version compatible."
+    },
+    "agent_update_available": {
+      "title": "SMART Sniffer : mise à jour de l'agent disponible sur {hostname} (v{current_version} vers v{latest_version})",
+      "description": "L'agent sur **{hostname}** exécute la version **{current_version}**. La version **{latest_version}** est disponible.\n\nCet agent fonctionne toujours avec l'intégration. Pour mettre à jour, ouvrez l'entité **Agent Update** de l'agent sous son appareil : elle affiche la commande d'installation pour cette machine. Home Assistant n'installe pas d'agents. Cet avis disparaît de lui-même une fois que l'agent signale la nouvelle version."
+    }
+  },
+  "exceptions": {
+    "remove_live_drive": {
+      "message": "Ce lecteur est toujours signalé par l'agent sur {host}, il ne peut donc pas être supprimé. Si le lecteur a été retiré, il peut être supprimé une fois que l'agent ne le voit plus. Pour arrêter de surveiller un lecteur toujours installé, ajoutez-le à « exclude_devices » dans la configuration de l'agent."
+    },
+    "remove_agent_device": {
+      "message": "Il s'agit de l'agent SMART Sniffer pour {host}. Pour le supprimer ainsi que tous ses lecteurs, supprimez l'entrée {host} sous Paramètres, Appareils et services, SMART Sniffer."
+    },
+    "remove_agent_offline": {
+      "message": "L'agent sur {host} ne répond pas, SMART Sniffer ne peut donc pas dire si cet appareil a réellement disparu. Réessayez une fois que l'agent est de nouveau en ligne."
+    },
+    "remove_disk_usage": {
+      "message": "L'utilisation du disque pour {host} est toujours signalée. Pour le supprimer, supprimez la section « systèmes de fichiers » de la configuration de l'agent."
+    },
+    "remove_live_pool": {
+      "message": "Le pool {pool} est toujours signalé par l'agent sur {host}, il ne peut donc pas être supprimé."
+    }
+  },
+  "entity": {
+    "update": {
+      "agent": {
+        "name": "Mise à jour des agents"
+      }
+    },
+    "sensor": {
+      "data_written": {
+        "name": "Données écrites"
+      },
+      "data_read": {
+        "name": "Lecture de données"
+      },
+      "pool_state": {
+        "name": "État",
+        "state": {
+          "online": "En ligne",
+          "degraded": "Dégradé",
+          "faulted": "En défaut",
+          "offline": "Hors ligne",
+          "unavail": "Indisponible",
+          "removed": "Supprimé",
+          "suspended": "Suspendu",
+          "split": "Diviser",
+          "unknown": "Inconnu",
+          "missing": "Manquant"
+        }
+      },
+      "pool_read_errors": {
+        "name": "Erreurs de lecture"
+      },
+      "pool_write_errors": {
+        "name": "Erreurs d'écriture"
+      },
+      "pool_checksum_errors": {
+        "name": "Erreurs de somme de contrôle"
+      },
+      "pool_last_scrub": {
+        "name": "Dernier gommage"
+      },
+      "attention": {
+        "state": {
+          "no": "Non",
+          "maybe": "Peut être",
+          "yes": "Oui",
+          "unsupported": "Non pris en charge"
+        }
+      },
+      "smart_status": {
+        "state": {
+          "passed": "Passé",
+          "failed": "Échoué"
+        }
+      }
+    },
+    "binary_sensor": {
+      "pool_data_errors": {
+        "name": "Erreurs de données"
+      },
+      "pool_problem": {
+        "name": "Problème"
+      }
+    }
+  }
+}
