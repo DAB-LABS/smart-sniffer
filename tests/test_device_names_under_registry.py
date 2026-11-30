@@ -64,6 +64,12 @@ async def _new_hass(config_dir):
         if hasattr(module, "async_setup"):
             module.async_setup(hass)
     hass.config_entries = config_entries.ConfigEntries(hass, {})
+    # From 2026.12 the entity registry's load waits for the config entries
+    # to be initialized, which core does from its store at start. These
+    # entries start empty and are filled by the tests.
+    initialized = getattr(hass.config_entries, "_initialized", None)
+    if initialized is not None:
+        initialized.set()
     await area_registry.async_load(hass)
     for name in ("category_registry", "floor_registry", "label_registry"):
         try:
