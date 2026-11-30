@@ -2,6 +2,17 @@
 
 All notable changes to SMART Sniffer are documented here.
 
+## v1.1.0 -- unreleased (draft)
+
+Integration update from HACS, then restart. The agent is unchanged.
+
+### Added
+- **French translation** (#74, thanks @4ntec44).
+
+### Fixed
+- **One very large threshold stopped Home Assistant saving any integration's settings** (#76). A threshold is now at most 1,000,000,000, in the Control Center and in the options form; a larger value is refused with a message. A value already saved above it is lowered to the limit when the integration starts.
+- **No deprecation warning about `DeviceInfo` on Home Assistant 2026.12** (#80).
+
 ## v1.0.0 -- 2026-11-06
 
 SMART Sniffer 1.0. From here on, config files, entity IDs and the agent API change only with a major version. Update the integration from HACS and restart. Updating your agents is recommended: each agent now shows an update entity with the command for that machine. Agents from 0.4.28 on keep working. Using the SMART Sniffer App? Update it to 1.0.0 after this.
