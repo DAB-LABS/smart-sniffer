@@ -2,7 +2,7 @@
 
 All notable changes to SMART Sniffer are documented here.
 
-## v1.1.0 -- DRAFT
+## v1.1.0 -- 2026-11-30
 
 A machine on two networks shows once in the + card, the SMART Sniffer App takes over the entry you made for its agent, thresholds have a safe upper limit, and French is here. Update the integration from HACS and restart. The agent is unchanged: agents on 1.0.0 are up to date. Using the SMART Sniffer App? Update it to 1.1.0 after this.
 
