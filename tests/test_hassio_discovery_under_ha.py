@@ -17,6 +17,7 @@ import pytest
 
 pytest.importorskip("homeassistant")
 
+from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 from homeassistant.config_entries import SOURCE_HASSIO, ConfigEntryState  # noqa: E402
@@ -121,6 +122,17 @@ def test_the_apps_agent_is_offered_as_haos_and_created_with_host_port():
     # Never the discovery uuid: HA removes entries whose unique id is the
     # uuid when the App deletes its message (hassio/discovery.py).
     assert flow.unique_id == f"{APP}:9099" and flow.unique_id != UUID
+
+
+def test_the_confirm_step_shows_without_the_deprecated_confirm_only_call():
+    """Home Assistant 2026.12 deprecates _set_confirm_only (a no-op; the flag
+    was never read). The step without a password still shows its form."""
+    source = (Path(__file__).resolve().parents[1] / "custom_components" / "smart_sniffer"
+              / "config_flow.py").read_text()
+    assert "_set_confirm_only" not in source
+    flow, result = _discover([], {f"{APP}:9099": APP_AGENT})
+    assert result["type"] == "form" and result["step_id"] == "hassio_confirm"
+    assert result["data_schema"].schema == {}
 
 
 def test_the_apps_facts_are_recorded_for_this_run_without_a_token():

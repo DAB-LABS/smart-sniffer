@@ -850,7 +850,6 @@ class SmartSnifferConfigFlow(ConfigFlow, domain=DOMAIN):
             schema = vol.Schema({vol.Optional(CONF_TOKEN, default=""): TOKEN_SELECTOR})
         else:
             schema = vol.Schema({})
-            self._set_confirm_only()
         return self.async_show_form(
             step_id="hassio_confirm",
             data_schema=schema,
