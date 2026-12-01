@@ -2,17 +2,27 @@
 
 All notable changes to SMART Sniffer are documented here.
 
-## v1.1.0 -- unreleased (draft)
+## v1.1.0 -- DRAFT
 
-Integration update from HACS, then restart. The agent is unchanged.
+A machine on two networks shows once in the + card, the SMART Sniffer App takes over the entry you made for its agent, thresholds have a safe upper limit, and French is here. Update the integration from HACS and restart. The agent is unchanged: agents on 1.0.0 are up to date. Using the SMART Sniffer App? Update it to 1.1.0 after this.
 
 ### Added
-- **French translation** (#74, thanks @4ntec44).
+- **French translation** (#74, thanks @4ntec44). The Control Center page stays in English for now.
+- **The App takes over the entry you made for its agent.** If you added this box's agent before App 1.0 (found on the network or by hand), the App makes that entry its own the next time it starts. It then follows the App's password with no reauth prompt, and keeps its options, thresholds, devices and history.
+
+### Changed
+- **The + card's Network shows a machine once.** A machine on wired and Wi-Fi is one row listing both addresses. Add uses the address Home Assistant can reach, and says why when none answers.
 
 ### Fixed
-- **One very large threshold stopped Home Assistant saving any integration's settings** (#76). A threshold is now at most 1,000,000,000, in the Control Center and in the options form; a larger value is refused with a message. A value already saved above it is lowered to the limit when the integration starts.
-- **No deprecation warning about `DeviceInfo` on Home Assistant 2026.12** (#80).
-- **The App's discovery confirm step uses nothing Home Assistant 2026.12 deprecates**, so it keeps working when core removes it.
+- **One very large threshold stopped Home Assistant saving any integration's settings** (#76). A threshold is now at most 1,000,000,000, in the Control Center and in the options form; a larger value is refused with a message.
+- **Removing a drive, or a whole machine, now clears its attention notification.**
+- **The + card's Replica list was empty** when opened before the page finished loading.
+- **Ready for Home Assistant 2026.12 and 2027.8:** no deprecation warnings about `DeviceInfo` (#80) or from the App's confirm step, and devices are removed the way 2027.8 requires.
+
+### Upgrade notes
+- **App users:** the entry the App takes over gets the App's title, "SMART Sniffer (HAOS)", unless you typed your own, and its host becomes the App's container name. Its devices take the App's names, except devices you renamed.
+- A threshold saved above 1,000,000,000 is lowered to that limit when the integration starts (one line in the log).
+- The agent is not rebuilt with changes: the 1.1.0 agent files are the 1.0.0 code, and no agent update is offered. The next agent fix will be numbered above 1.1.0.
 
 ## v1.0.0 -- 2026-11-06
 
