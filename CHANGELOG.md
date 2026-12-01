@@ -12,6 +12,7 @@ Integration update from HACS, then restart. The agent is unchanged.
 ### Fixed
 - **One very large threshold stopped Home Assistant saving any integration's settings** (#76). A threshold is now at most 1,000,000,000, in the Control Center and in the options form; a larger value is refused with a message. A value already saved above it is lowered to the limit when the integration starts.
 - **No deprecation warning about `DeviceInfo` on Home Assistant 2026.12** (#80).
+- **The App's discovery confirm step uses nothing Home Assistant 2026.12 deprecates**, so it keeps working when core removes it.
 
 ## v1.0.0 -- 2026-11-06
 
