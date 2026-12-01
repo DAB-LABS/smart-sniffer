@@ -344,3 +344,23 @@ def test_the_placeholder_guard_bites_on_what_the_french_file_first_had():
         "issues.agent_outdated.description",
         "options.step.threshold_form.data_description.Current Pending Sector Count",
     ]
+
+
+# The product name and the agent's config keys are never translated: a user
+# types the keys into config.yaml exactly as the message names them.
+_LITERALS = ("SMART Sniffer", "exclude_devices", "filesystems", "token:",
+             "device_overrides", "scan_interval")
+
+
+@pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
+def test_every_translation_keeps_the_product_name_and_config_keys(path):
+    english = _flat(_load("translations/en.json"))
+    other = _flat(_load(f"translations/{path.name}"))
+    missing = [
+        f"{key}: {literal}"
+        for key, text in english.items()
+        for literal in _LITERALS
+        if isinstance(text, str) and literal in text and literal not in str(other.get(key, ""))
+    ]
+    assert missing == []
+    assert [k for k, v in other.items() if "renifleur" in str(v).lower()] == []

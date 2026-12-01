@@ -18,7 +18,7 @@
         }
       },
       "zeroconf_confirm": {
-        "title": "Agent renifleur SMART découvert",
+        "title": "Agent SMART Sniffer découvert",
         "description": "Agent trouvé sur **{hostname}** ({host} :{port}) avec {drives} lecteur(s).{agent_version_warning}",
         "data": {
           "token": "Jeton du porteur"
@@ -62,19 +62,19 @@
       "replicas_moved": "Les répliques ont été intégrées à l'intégration. Créez-les à nouveau à partir de + > Réplique dans SMART Sniffer.",
       "replica_exists": "SMART Sniffer possède déjà sa machine Replica."
     },
-    "flow_title": "Renifleur SMART ({hostname})"
+    "flow_title": "SMART Sniffer ({hostname})"
   },
   "options": {
     "step": {
       "init": {
-        "title": "Renifleur INTELLIGENT",
+        "title": "SMART Sniffer",
         "menu_options": {
           "settings": "Paramètres de connexion et d'interrogation",
           "thresholds": "Seuils d'alerte"
         }
       },
       "settings": {
-        "title": "Paramètres du renifleur SMART",
+        "title": "Paramètres de SMART Sniffer",
         "description": "Ajustez les paramètres de connexion et d’interrogation. L'hôte ne peut pas être modifié. Pour le modifier, supprimez et rajoutez l'intégration.",
         "data": {
           "port": "Port",
@@ -93,7 +93,7 @@
         "title": "Choisissez un lecteur",
         "description": "Les seuils d'alerte sont définis par lecteur.",
         "data": {
-          "drive_id": "Conduire"
+          "drive_id": "Disque"
         }
       },
       "threshold_form": {
@@ -139,7 +139,7 @@
   },
   "services": {
     "get_drive_data": {
-      "name": "Obtenir des données de conduite",
+      "name": "Obtenir des données de disque",
       "description": "Renvoie les données SMART entièrement mises en cache pour tous les lecteurs surveillés par un agent SMART Sniffer. Utile pour transmettre des données brutes sur l’état du disque à une IA pour analyse.",
       "fields": {
         "config_entry_id": {
@@ -170,7 +170,7 @@
       "message": "L'agent sur {host} ne répond pas, SMART Sniffer ne peut donc pas dire si cet appareil a réellement disparu. Réessayez une fois que l'agent est de nouveau en ligne."
     },
     "remove_disk_usage": {
-      "message": "L'utilisation du disque pour {host} est toujours signalée. Pour le supprimer, supprimez la section « systèmes de fichiers » de la configuration de l'agent."
+      "message": "L'utilisation du disque pour {host} est toujours signalée. Pour le supprimer, supprimez la section « filesystems » de la configuration de l'agent."
     },
     "remove_live_pool": {
       "message": "Le pool {pool} est toujours signalé par l'agent sur {host}, il ne peut donc pas être supprimé."
