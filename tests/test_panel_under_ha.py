@@ -522,7 +522,33 @@ def test_panel_store_older_minor_is_migrated_and_saved(tmp_path, monkeypatch):
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
     saved = json.loads((storage / "smart_sniffer.panel").read_text())
     assert saved["minor_version"] == 1 and saved["data"]["notes"] == {"app_hint": True}
-    assert "bogus" not in saved["data"]
+    assert saved["data"]["machine_names"] == {NAS: "Old"}
+    assert saved["data"]["bogus"] == 1  # a key this build does not know is kept (v1.1)
+
+
+def test_panel_store_newer_minor_keeps_keys_this_build_does_not_know(tmp_path, monkeypatch):
+    """A file a newer 1.x build wrote (say with a machine_order) is read by
+    this build and saved again with that key as it was, so the newer build
+    finds it when it comes back. A known key of the wrong type starts empty."""
+    storage = Path(tmp_path, ".storage")
+    storage.mkdir(parents=True, exist_ok=True)
+    future = {"machine_order": [NAS, "other"], "layout": {"columns": 3, "dense": True}}
+    (storage / "smart_sniffer.panel").write_text(json.dumps(
+        {"version": 1, "minor_version": 9, "key": "smart_sniffer.panel",
+         "data": {"machine_names": {NAS: "Rack"}, "order": "not a list", **future}}))
+
+    async def body(hass, board, conn):
+        state = (await H.call(hass, conn, "cards"))["state"]
+        assert state["host_names"] == {NAS: "Rack"} and state["read_only"] is False
+        await H.call(hass, conn, "note/dismiss", note="app_hint")
+        pd = H.panel_data.panel_data(hass)
+        assert pd.state.data["machine_order"] == future["machine_order"]
+        await pd.state._store.async_save(pd.state.data)
+    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
+    saved = json.loads((storage / "smart_sniffer.panel").read_text())["data"]
+    assert {k: saved[k] for k in future} == future
+    assert saved["notes"] == {"app_hint": True} and saved["order"] == []
+    assert saved["machine_names"] == {NAS: "Rack"}
 
 
 def test_corrupt_panel_store_starts_empty_and_keeps_the_bad_file(tmp_path, monkeypatch):

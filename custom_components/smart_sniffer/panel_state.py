@@ -66,14 +66,18 @@ def clean_name(raw: Any) -> str:
 
 def _migrate_panel(old_major: int, old_minor: int, data: Any) -> dict[str, Any]:
     """Bring an older panel Store file to this version. Minor steps only add
-    keys, so a newer minor file is read as it is. A newer major file is
-    refused (read-only mode)."""
+    keys, so a newer minor file is read as it is: a key this version does not
+    know is kept untouched and written back on save, so a newer build finds
+    it again. A known key of the wrong type starts empty. A newer major file
+    is refused (read-only mode)."""
     if old_major > PANEL_STORE_VERSION:
         raise ValueError(f"panel Store version {old_major} is newer than {PANEL_STORE_VERSION}")
     out = empty_panel_state()
     if isinstance(data, dict):
         for key, value in data.items():
-            if key in out and isinstance(value, type(out[key])):
+            if key not in out:
+                out[key] = value
+            elif isinstance(value, type(out[key])):
                 out[key] = value
     return out
 
