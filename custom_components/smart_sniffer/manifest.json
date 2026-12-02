@@ -10,6 +10,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/DAB-LABS/smart-sniffer/issues",
   "requirements": [],
-  "version": "1.1.0",
+  "version": "1.2.0",
   "zeroconf": [{"type": "_smartha._tcp.local."}]
 }

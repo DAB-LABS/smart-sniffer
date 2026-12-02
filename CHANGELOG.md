@@ -2,6 +2,27 @@
 
 All notable changes to SMART Sniffer are documented here.
 
+## v1.2.0 -- 2026-12-01
+
+A By machine view, a clear sign when a machine stops answering, and free space sensors. Update from HACS and restart. The agent and the App are unchanged.
+
+### Added
+- **By machine view** (discussion #54). Each machine gets one row: a square per drive, a pie per filesystem. Click to open, drag to reorder, click the name to rename. Switch views with the icons at the top right.
+- **Machines that stop answering.** After a few missed polls, the card and the machine row show a warning. After 24 hours the card fades and shows the last known health and its date.
+- **Free space sensor for every filesystem**, ready for automations.
+- **Filesystem cards link to their Disk Usage device in Home Assistant.**
+- **A Replicas section, and an Add a machine row at the bottom.**
+
+### Changed
+- **Device links are quieter until you point at them.**
+
+### Fixed
+- **Saved views survive a hard restart.**
+- **Closing the + card during a scan no longer throws an error.**
+
+### Upgrade notes
+- Nothing to change. Existing entity IDs stay the same.
+
 ## v1.1.0 -- 2026-11-30
 
 A machine on two networks shows once in the + card, the SMART Sniffer App takes over the entry you made for its agent, thresholds have a safe upper limit, and French is here. Update the integration from HACS and restart. The agent is unchanged: agents on 1.0.0 are up to date. Using the SMART Sniffer App? Update it to 1.1.0 after this.
