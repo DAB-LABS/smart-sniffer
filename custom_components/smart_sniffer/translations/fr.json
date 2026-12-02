@@ -189,6 +189,9 @@
       "data_read": {
         "name": "Lecture de données"
       },
+      "filesystem_free": {
+        "name": "Espace libre {mountpoint}"
+      },
       "pool_state": {
         "name": "État",
         "state": {

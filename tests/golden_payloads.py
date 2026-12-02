@@ -101,6 +101,10 @@ def golden_payload() -> dict[str, Any]:
 # SMART sensors.
 V100_ADDED_SUFFIX = "_unsafe_shutdowns"
 
+# v1.2: every filesystem gains a Free space sensor, right after its usage
+# sensor, on the same Disk Usage device.
+V120_ADDED_SUFFIX = "_free"
+
 # Deprecated in v0.5.4, removed in v1.0 (docs/internal/process/deprecations.md):
 # from the Health sensor and from every SMART attribute sensor (J16).
 V100_REMOVED_HEALTH_ATTRIBUTES = ("in_standby", "data_as_of")

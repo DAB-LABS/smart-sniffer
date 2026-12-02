@@ -54,6 +54,8 @@ KIND_ATTENTION = "attention"
 KIND_ATTENTION_REASONS = "attention_reasons"
 KIND_DIAGNOSTIC_ATTR = "diagnostic_attr"
 KIND_FILESYSTEM = "filesystem"
+# v1.2: a filesystem's free space, beside its usage, on the Disk Usage device.
+KIND_FILESYSTEM_FREE = "filesystem_free"
 KIND_POOL_STATE = "pool_state"
 KIND_POOL_ERROR = "pool_error"
 KIND_POOL_LAST_SCRUB = "pool_last_scrub"
@@ -91,6 +93,7 @@ FORCE_UPDATE_KINDS: dict[str, frozenset[str]] = {
         KIND_ATTENTION,
         KIND_ATTENTION_REASONS,
         KIND_FILESYSTEM,
+        KIND_FILESYSTEM_FREE,
         KIND_POOL_STATE,
         KIND_POOL_ERROR,
     }),
@@ -352,12 +355,19 @@ def sensor_specs(
         cls = pinned_class(drive_id, drive_data, pinned)
         specs += _drive_sensor_specs(entry_id, drive_id, drive_data, cls)
 
-    # --- Filesystem usage sensors (one per monitored mountpoint) ---
+    # --- Filesystem sensors (per monitored mountpoint): usage, then (v1.2)
+    # free space, both on the machine's Disk Usage device ---
     for fs_info in data.get(FILESYSTEMS_KEY) or []:
         fs_id = fs_info["id"]
         specs.append(
             EntitySpec(
                 SENSOR, KIND_FILESYSTEM, f"{entry_id}_{fs_id}_usage",
+                f"{entry_id}_filesystems", fs_id,
+            )
+        )
+        specs.append(
+            EntitySpec(
+                SENSOR, KIND_FILESYSTEM_FREE, f"{entry_id}_{fs_id}_free",
                 f"{entry_id}_filesystems", fs_id,
             )
         )

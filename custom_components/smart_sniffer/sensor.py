@@ -78,6 +78,7 @@ from .entity_plan import (
     KIND_DATA_WRITTEN,
     KIND_DIAGNOSTIC_ATTR,
     KIND_FILESYSTEM,
+    KIND_FILESYSTEM_FREE,
     KIND_POOL_ERROR,
     KIND_POOL_LAST_SCRUB,
     KIND_POOL_STATE,
@@ -380,10 +381,11 @@ def _build_sensor(
     kind = spec.kind
     if kind in AGENT_SENSORS:
         return AGENT_SENSORS[kind](health, entry)
-    if kind == KIND_FILESYSTEM:
+    if kind in (KIND_FILESYSTEM, KIND_FILESYSTEM_FREE):
+        cls = SmartSnifferFilesystemSensor if kind == KIND_FILESYSTEM else SmartSnifferFilesystemFreeSensor
         for fs_info in coordinator.data.get(FILESYSTEMS_KEY, []):
             if fs_info.get("id") == spec.subject:
-                return SmartSnifferFilesystemSensor(coordinator, fs_info)
+                return cls(coordinator, fs_info)
         return None
     if kind == KIND_POOL_STATE:
         return ZfsPoolStateSensor(coordinator, spec.subject)
@@ -836,6 +838,19 @@ def _friendly_mountpoint(mountpoint: str) -> str:
     return mountpoint
 
 
+def _disk_usage_device(coordinator: SmartSnifferCoordinator) -> dict[str, Any]:
+    """The machine's "<host> Disk Usage" device, which every filesystem
+    sensor of the machine is on."""
+    return {
+        "identifiers": {(DOMAIN, f"{coordinator.config_entry.entry_id}_filesystems")},
+        "name": disk_usage_name(coordinator.display_host, coordinator._hostname),
+        "manufacturer": "SMART Sniffer",
+        "model": "Filesystem Monitor",
+        # Nest under the agent alongside the drive devices (#24).
+        **agent_link(coordinator),
+    }
+
+
 class SmartSnifferFilesystemSensor(
     CoordinatorEntity[SmartSnifferCoordinator], SensorEntity
 ):
@@ -868,14 +883,7 @@ class SmartSnifferFilesystemSensor(
 
         # Group under a device named after the host, so filesystem sensors
         # sit alongside the drive devices on the integration page.
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, f"{coordinator.config_entry.entry_id}_filesystems")},
-            "name": disk_usage_name(coordinator.display_host, coordinator._hostname),
-            "manufacturer": "SMART Sniffer",
-            "model": "Filesystem Monitor",
-            # Nest under the agent alongside the drive devices (#24).
-            **agent_link(coordinator),
-        }
+        self._attr_device_info = _disk_usage_device(coordinator)
 
     def _get_fs_data(self) -> dict[str, Any] | None:
         """Find this filesystem in the coordinator data."""
@@ -917,6 +925,59 @@ class SmartSnifferFilesystemSensor(
             "used_gb": _bytes_to_gb(fs.get("used_bytes", 0)),
             "available_gb": _bytes_to_gb(fs.get("available_bytes", 0)),
         }
+
+
+class SmartSnifferFilesystemFreeSensor(
+    CoordinatorEntity[SmartSnifferCoordinator], SensorEntity
+):
+    """Free space on a monitored filesystem (v1.2), in bytes, shown in GiB.
+
+    On the same Disk Usage device as the usage sensor. Its name comes from
+    the translations ("Free space /data"); unavailable, with no value, while
+    the filesystem is not mounted or the agent no longer reports it.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "filesystem_free"
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_native_unit_of_measurement = UnitOfInformation.BYTES
+    _attr_suggested_unit_of_measurement = UnitOfInformation.GIBIBYTES
+    _attr_suggested_display_precision = 1
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:harddisk"
+
+    def __init__(
+        self,
+        coordinator: SmartSnifferCoordinator,
+        fs_info: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator)
+        self._fs_id: str = fs_info["id"]
+        mountpoint = fs_info.get("mountpoint", "unknown")
+        self._attr_translation_placeholders = {"mountpoint": _friendly_mountpoint(mountpoint)}
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{self._fs_id}_free"
+        self._attr_device_info = _disk_usage_device(coordinator)
+
+    def _get_fs_data(self) -> dict[str, Any] | None:
+        for fs in self.coordinator.data.get(FILESYSTEMS_KEY, []):
+            if fs.get("id") == self._fs_id:
+                return fs
+        return None
+
+    @property
+    def available(self) -> bool:
+        fs = self._get_fs_data()
+        return fs is not None and fs.get("status") == "ok"
+
+    @property
+    def native_value(self) -> int | float | None:
+        fs = self._get_fs_data()
+        if fs is None or fs.get("status") != "ok":
+            return None
+        free = fs.get("available_bytes")
+        if isinstance(free, bool) or not isinstance(free, (int, float)):
+            return None
+        return free
 
 
 # ---------------------------------------------------------------------------

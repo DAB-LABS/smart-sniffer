@@ -25,6 +25,7 @@ from tests.golden_payloads import (  # noqa: E402
     GOLDEN,
     REGISTERED_POOLS,
     V100_ADDED_SUFFIX,
+    V120_ADDED_SUFFIX,
     golden_payload,
     v100_golden,
 )
@@ -190,7 +191,12 @@ def test_the_v070_golden_rebuilt(force):
         assert row["state_class"] == "total_increasing" and row["unit"] is None
         assert row["value"] == log["unsafe_shutdowns"] and row["icon"] == "mdi:power-plug-off-outline"
         assert row["force_update"] is force
-    assert [r for r in rows if r not in new] == golden
+    # v1.2: the Free space sensors are new too (test_filesystem_free_space).
+    free = [r for r in rows if r["unique_id"].endswith(V120_ADDED_SUFFIX)]
+    assert len(free) == len(data["_filesystems"])
+    assert all(r["class"] == "SmartSnifferFilesystemFreeSensor" and r["force_update"] is force
+               for r in free)
+    assert [r for r in rows if r not in new and r not in free] == golden
 
 
 def _devstat_drive(name, **kwargs):
@@ -1040,6 +1046,7 @@ def _entity_name(e, platform):
             with open(path, encoding="utf-8") as handle:
                 _TRANSLATIONS = json.load(handle)["entity"]
         name = _TRANSLATIONS[platform][e.translation_key]["name"]
+        name = name.format(**(getattr(e, "_attr_translation_placeholders", None) or {}))
     return name
 
 
@@ -1106,6 +1113,41 @@ def test_filesystem_sizes_in_gib_and_null(monkeypatch):
     down = fs[f"{ENTRY_ID}_fs-data_usage"]
     assert down.available is False and down.native_value is None
     assert down.extra_state_attributes["total_gib"] is None
+
+
+def test_filesystem_free_space():
+    """v1.2: a Free space sensor per filesystem, in bytes shown as GiB, on
+    the machine's Disk Usage device with the usage sensor; no value and
+    unavailable while the filesystem is not mounted."""
+    data = golden_payload()
+    data["_filesystems"][1].update(total_bytes=None, used_bytes=None, available_bytes=None,
+                                   use_percent=None, status="unavailable")
+    _, added = _setup(data)
+    sensors = {e.unique_id: e for e in added["sensor"]}
+    root_fs = data["_filesystems"][0]
+    free = sensors[f"{ENTRY_ID}_{root_fs['id']}_free"]
+    usage = sensors[f"{ENTRY_ID}_{root_fs['id']}_usage"]
+    assert type(free).__name__ == "SmartSnifferFilesystemFreeSensor"
+    assert free.device_class == "data_size" and free.state_class == "measurement"
+    assert free.native_unit_of_measurement == "B"
+    assert free._attr_suggested_unit_of_measurement == "GiB"
+    assert free.translation_key == "filesystem_free"
+    assert free.translation_placeholders == {"mountpoint": "Root (/)"}
+    assert free.device_info == usage.device_info
+    assert free.device_info["identifiers"] == {(DOMAIN, f"{ENTRY_ID}_filesystems")}
+    assert free.available is True and free.native_value == root_fs["available_bytes"]
+    assert free.entity_category is None and free.entity_registry_enabled_default is True
+    down = sensors[f"{ENTRY_ID}_{data['_filesystems'][1]['id']}_free"]
+    assert down.available is False and down.native_value is None
+    # Gone from the agent's list: unavailable too.
+    data["_filesystems"].pop(0)
+    assert free.available is False and free.native_value is None
+    strings = json.loads((Path(sensor.__file__).with_name("strings.json")).read_text())
+    assert strings["entity"]["sensor"]["filesystem_free"]["name"] == "Free space {mountpoint}"
+    for lang in ("en", "fr"):
+        tr = json.loads((Path(sensor.__file__).parent / "translations" / f"{lang}.json").read_text())
+        name = tr["entity"]["sensor"]["filesystem_free"]["name"]
+        assert "{mountpoint}" in name and "\u2014" not in name
 
 
 def test_fixed_states_are_lower_case_and_translated():

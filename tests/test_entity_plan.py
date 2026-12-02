@@ -31,6 +31,7 @@ from tests.golden_payloads import (
     GOLDEN,
     REGISTERED_POOLS,
     V100_ADDED_SUFFIX,
+    V120_ADDED_SUFFIX,
     golden_payload,
 )
 
@@ -96,6 +97,16 @@ def test_the_plan_is_v070s_setup(force):
         assert after.unique_id == f"{ENTRY_ID}_{spec.device}_attention", after.unique_id
         assert spec.platform == ep.SENSOR and spec.kind == ep.KIND_ATTRIBUTE
     specs = [s for s in specs if s not in added]
+    # v1.2: a Free space sensor right after each filesystem's usage sensor.
+    free = [s for s in specs if s.unique_id.endswith(V120_ADDED_SUFFIX)]
+    assert len(free) == len(data["_filesystems"]) >= 2
+    for spec in free:
+        before = specs[specs.index(spec) - 1]
+        assert before.unique_id == f"{ENTRY_ID}_{spec.subject}_usage"
+        assert spec.unique_id == f"{ENTRY_ID}_{spec.subject}_free"
+        assert spec.kind == ep.KIND_FILESYSTEM_FREE and spec.device == f"{ENTRY_ID}_filesystems"
+        assert ep.wants_force_update(spec, force) is force
+    specs = [s for s in specs if s not in free]
     assert [s.unique_id for s in specs] == [r["unique_id"] for r in rows]
     assert [s.platform for s in specs] == [r["platform"] for r in rows]
     assert [s.kind for s in specs] == [CLASS_KIND[r["class"]] for r in rows]
@@ -191,7 +202,7 @@ def test_pool_filesystem_drive_and_data_written_are_added_once():
         "pool_state", "pool_error", "pool_error", "pool_error", "pool_last_scrub",
         "pool_data_errors", "pool_problem",
     ]
-    assert by_device[f"{ENTRY_ID}_filesystems"] == ["filesystem"]
+    assert by_device[f"{ENTRY_ID}_filesystems"] == ["filesystem", "filesystem_free"]
     assert by_device["fx-ata-devstat-wdc-unc"] == [
         "data_written", "data_read",
     ]
