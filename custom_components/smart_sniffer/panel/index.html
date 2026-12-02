@@ -52,14 +52,14 @@
   <header class="app-head">
     <div class="brand">
       <img class="mark" src="img/mark.png" alt="" width="42" height="42" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
-      <svg class="mark glass" hidden aria-hidden="true"><use href="#glass"/></svg>
+      <svg class="mark glass" hidden aria-hidden="true" width="14" height="14"><use href="#glass"/></svg>
       <img class="wordmark" src="img/wordmark.png" alt="SMART Sniffer" width="252" height="27">
       <span class="page-name">Control Center</span>
     </div>
     <div class="head-side">
       <div class="versions"><span x-show="info && info.version">integration <b x-text="info && info.version"></b></span></div>
       <div class="head-tools">
-        <button class="btn btn-sm eye-btn" type="button" :aria-pressed="showHidden ? 'true' : 'false'" :disabled="!hiddenCount && !showHidden" :aria-label="showHidden ? 'Hidden cards shown, ' + hiddenCount : hiddenCount + ' hidden, press to see them'" title="Hidden cards" @click="toggleShowHidden()"><svg class="eye-g" aria-hidden="true" x-show="!showHidden"><use href="#eye-shut"/></svg><svg class="eye-g" aria-hidden="true" x-show="showHidden" style="display:none"><use href="#eye"/></svg><span x-text="hiddenCount">0</span></button>
+        <button class="btn btn-sm eye-btn" type="button" :aria-pressed="showHidden ? 'true' : 'false'" :disabled="!hiddenCount && !showHidden" :aria-label="showHidden ? 'Hidden cards shown, ' + hiddenCount : hiddenCount + ' hidden, press to see them'" title="Hidden cards" @click="toggleShowHidden()"><svg class="eye-g" aria-hidden="true" x-show="!showHidden" width="16" height="16"><use href="#eye-shut"/></svg><svg class="eye-g" aria-hidden="true" x-show="showHidden" style="display:none" width="16" height="16"><use href="#eye"/></svg><span x-text="hiddenCount">0</span></button>
         <button class="btn btn-sm" type="button" @click="refresh()">Refresh</button>
       </div>
     </div>
@@ -69,8 +69,8 @@
   <template x-if="topAgent">
     <section class="agent-line" aria-label="The SMART Sniffer App's agent">
       <span class="sec-label al-name">HAOS SMART AGENT:</span>
-      <span class="cp"><span class="cp-v mono" x-text="topAgent.addr"></span><button class="copy" type="button" aria-label="Copy the agent address" title="Copy" @click="copy($event, topAgent.addr, 'top:addr')"><svg aria-hidden="true"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'top:addr'" x-text="ui.copiedText"></small></span>
-      <template x-if="topAgent.mdns"><span class="cp al-mdns"><span class="cp-k">mDNS</span><span class="cp-v mono" x-text="topAgent.mdns"></span><button class="copy" type="button" aria-label="Copy the mDNS name" title="Copy" @click="copy($event, topAgent.mdns, 'top:mdns')"><svg aria-hidden="true"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'top:mdns'" x-text="ui.copiedText"></small></span></template>
+      <span class="cp"><span class="cp-v mono" x-text="topAgent.addr"></span><button class="copy" type="button" aria-label="Copy the agent address" title="Copy" @click="copy($event, topAgent.addr, 'top:addr')"><svg aria-hidden="true" width="12" height="12"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'top:addr'" x-text="ui.copiedText"></small></span>
+      <template x-if="topAgent.mdns"><span class="cp al-mdns"><span class="cp-k">mDNS</span><span class="cp-v mono" x-text="topAgent.mdns"></span><button class="copy" type="button" aria-label="Copy the mDNS name" title="Copy" @click="copy($event, topAgent.mdns, 'top:mdns')"><svg aria-hidden="true" width="12" height="12"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'top:mdns'" x-text="ui.copiedText"></small></span></template>
     </section>
   </template>
   <!-- The label line: DRIVES: (All devices) or MACHINES: and the count
@@ -82,12 +82,12 @@
     <p class="sec-label sec-drives" x-text="layout === 'machine' ? 'MACHINES:' : 'DRIVES:'">DRIVES:</p>
     <template x-if="layout === 'machine'"><span class="mx-sum" x-text="plural(sectionHosts.length, 'machine', 'machines')"></span></template>
     <span class="mx-end">
-      <template x-if="layout === 'machine'"><button class="fold-all" :class="{ up: allOpen }" type="button" :aria-label="allOpen ? 'Fold all' : 'Open all'" :title="allOpen ? 'Fold all' : 'Open all'" @click="foldAll(allOpen)"><svg aria-hidden="true"><use href="#chevron"/></svg></button></template>
-      <span class="seg lay" role="group" aria-label="Layout"><button class="btn btn-sm lay-btn" type="button" aria-label="All devices" title="All devices" :aria-pressed="layout === 'all' ? 'true' : 'false'" @click="setLayout('all')"><svg class="lay-g" aria-hidden="true"><use href="#lay-grid"/></svg></button><button class="btn btn-sm lay-btn" type="button" aria-label="By machine" title="By machine" :aria-pressed="layout === 'machine' ? 'true' : 'false'" @click="setLayout('machine')"><svg class="lay-g" aria-hidden="true"><use href="#lay-groups"/></svg></button></span>
+      <template x-if="layout === 'machine'"><button class="fold-all" :class="{ up: allOpen }" type="button" :aria-label="allOpen ? 'Fold all' : 'Open all'" :title="allOpen ? 'Fold all' : 'Open all'" @click="foldAll(allOpen)"><svg aria-hidden="true" width="12" height="8"><use href="#chevron"/></svg></button></template>
+      <span class="seg lay" role="group" aria-label="Layout"><button class="btn btn-sm lay-btn" type="button" aria-label="All devices" title="All devices" :aria-pressed="layout === 'all' ? 'true' : 'false'" @click="setLayout('all')"><svg class="lay-g" aria-hidden="true" width="14" height="14"><use href="#lay-grid"/></svg></button><button class="btn btn-sm lay-btn" type="button" aria-label="By machine" title="By machine" :aria-pressed="layout === 'machine' ? 'true' : 'false'" @click="setLayout('machine')"><svg class="lay-g" aria-hidden="true" width="14" height="14"><use href="#lay-groups"/></svg></button></span>
     </span>
   </div>
   <p class="page-err" x-show="pageErr || hostsErr" x-text="pageErr || hostsErr" role="alert"></p>
-  <template x-if="ui.pop"><div class="numpop" role="dialog" aria-label="Exact value" :style="popStyle(ui.pop)"><span class="cp-v mono" x-text="ui.pop.text"></span><button class="copy" type="button" aria-label="Copy" title="Copy" @click="copy($event, ui.pop.copy, 'pop')"><svg aria-hidden="true"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'pop'" x-text="ui.copiedText"></small></div></template>
+  <template x-if="ui.pop"><div class="numpop" role="dialog" aria-label="Exact value" :style="popStyle(ui.pop)"><span class="cp-v mono" x-text="ui.pop.text"></span><button class="copy" type="button" aria-label="Copy" title="Copy" @click="copy($event, ui.pop.copy, 'pop')"><svg aria-hidden="true" width="12" height="12"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'pop'" x-text="ui.copiedText"></small></div></template>
   <p class="toast" x-show="ui.toast" role="status"><span x-text="ui.toast"></span><template x-if="ui.toastSub"><span class="toast-sub" x-text="' ' + ui.toastSub"></span></template><template x-if="ui.toastAct"><button class="btn btn-sm toast-act" type="button" @click="toastGo()" x-text="ui.toastAct.label"></button></template></p>
   <template x-if="movedNote">
     <p class="ha-notice moved-note" role="note"><span>Replicas moved into the integration. Create them again from + &gt; Replica.</span><button class="notice-x" type="button" aria-label="Dismiss" title="Dismiss" @click="dismissMovedNote()">&times;</button></p>
@@ -128,11 +128,11 @@
   <section :class="g.h ? { hg: true, folded: g.folded, late: stage(g.h) >= 1, 'm-lift': !!(mdrag && mdrag.id === g.h.id) } : (g.plus && layout === 'machine' ? 'plus-row' : 'flat')" :data-machine="g.h ? g.h.id : null" :aria-label="g.h ? hhName(g.h) : null">
     <template x-if="g.h">
       <div class="hh-row">
-        <button class="grip hh-grip" type="button" :aria-label="'Move ' + hhName(g.h) + '. Arrow keys move it one place.'" title="Drag to move" @pointerdown="mgripDown($event, g.h)" @keydown="mgripKey($event, g.h)" @contextmenu.prevent><svg aria-hidden="true"><use href="#grip"/></svg></button>
+        <button class="grip hh-grip" type="button" :aria-label="'Move ' + hhName(g.h) + '. Arrow keys move it one place.'" title="Drag to move" @pointerdown="mgripDown($event, g.h)" @keydown="mgripKey($event, g.h)" @contextmenu.prevent><svg aria-hidden="true" width="10" height="16"><use href="#grip"/></svg></button>
         <button class="hh" type="button" :aria-expanded="g.folded ? 'false' : 'true'" @click="toggleFold(g.h)">
-          <span class="hh-chev" aria-hidden="true"><svg aria-hidden="true"><use href="#chevron"/></svg></span>
+          <span class="hh-chev" aria-hidden="true"><svg aria-hidden="true" width="12" height="8"><use href="#chevron"/></svg></span>
           <span class="hh-slot" aria-hidden="true"></span>
-          <span class="hh-meta" aria-hidden="true"><template x-for="m in hhMeta(g.h)" :key="m.k"><span :class="'m-' + m.k" x-text="m.t"></span></template><template x-if="stage(g.h) >= 1"><span class="hh-off" :title="offFor(g.h)"><svg class="late-g" aria-hidden="true"><use href="#warn"/></svg></span></template></span>
+          <span class="hh-meta" aria-hidden="true"><template x-for="m in hhMeta(g.h)" :key="m.k"><span :class="'m-' + m.k" x-text="m.t"></span></template><template x-if="stage(g.h) >= 1"><span class="hh-off" :title="offFor(g.h)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></span></template></span>
           <!-- Right side, two lines: a square per drive and pool (its
                health), then a pie per filesystem (how full it is). -->
           <span class="hh-shapes" aria-hidden="true" :class="{ was: stage(g.h) === 2 }" :title="hhCount(g.h) || null">
@@ -160,15 +160,15 @@
     <template x-for="c in g.cards" :key="c.id">
       <article class="card" :class="cardClass(c)" :data-card="c.id" :aria-label="pill(c) + ', ' + title(c)">
         <div class="c-head">
-          <button class="grip" type="button" :aria-label="'Move ' + title(c) + '. Arrow keys move it one place.'" title="Drag to move" @pointerdown="gripDown($event, c)" @keydown="gripKey($event, c)" @contextmenu.prevent><svg aria-hidden="true"><use href="#grip"/></svg></button>
+          <button class="grip" type="button" :aria-label="'Move ' + title(c) + '. Arrow keys move it one place.'" title="Drag to move" @pointerdown="gripDown($event, c)" @keydown="gripKey($event, c)" @contextmenu.prevent><svg aria-hidden="true" width="10" height="16"><use href="#grip"/></svg></button>
           <div class="c-name">
             <template x-if="!renaming(c, 'title')"><h3 class="c-title"><template x-if="canRename(c)"><span class="t-name" tabindex="0" role="button" :aria-label="title(c) + '. Rename: Enter or F2'" x-text="title(c)" @click="startRename(c, 'title', $event)" @keydown="nameKey($event, c, 'title')"></span></template><template x-if="!canRename(c)"><span x-text="title(c)"></span></template></h3></template>
             <template x-if="renaming(c, 'title')"><span class="name-box" :style="'min-height:' + ui.rename.h + 'px'"><input class="name-in c-title" type="text" maxlength="100" spellcheck="false" autocomplete="off" :aria-label="'Name of ' + baseTitle(c) + '. Enter saves, Esc cancels, empty restores the original.'" :placeholder="baseTitle(c)" x-model="ui.rename.value" @mousedown="renameDown($event)" @keydown="renameKey($event)" @blur="finishRename(true)"></span></template>
           </div>
           <div class="c-tags">
             <span class="exit-slot">
-              <template x-if="glyph(c).kind === 'blue'"><a class="exit" :href="glyph(c).href" target="_top" aria-label="Open in Home Assistant" title="Open in Home Assistant"><svg aria-hidden="true"><use href="#exit"/></svg></a></template>
-              <template x-if="glyph(c).kind === 'grey'"><button class="exit add" type="button" :aria-expanded="asking(c) ? 'true' : 'false'" aria-label="Create sensors and alerts" title="Create sensors and alerts" @click="askAdd(c)"><svg aria-hidden="true"><use href="#exit"/></svg></button></template>
+              <template x-if="glyph(c).kind === 'blue'"><a class="exit" :href="glyph(c).href" target="_top" aria-label="Open in Home Assistant" title="Open in Home Assistant"><svg aria-hidden="true" width="14" height="14"><use href="#exit"/></svg></a></template>
+              <template x-if="glyph(c).kind === 'grey'"><button class="exit add" type="button" :aria-expanded="asking(c) ? 'true' : 'false'" aria-label="Create sensors and alerts" title="Create sensors and alerts" @click="askAdd(c)"><svg aria-hidden="true" width="14" height="14"><use href="#exit"/></svg></button></template>
             </span>
             <template x-if="!renaming(c, 'pill')"><span class="pill" :class="{ 'pill-ed': canRenameHost(c), 'pill-ghost': isReplica(c) }" :tabindex="canRenameHost(c) ? 0 : null" :role="canRenameHost(c) ? 'button' : null" :aria-label="canRenameHost(c) ? 'Machine ' + machine(c) + '. Rename: Enter or F2' : null" x-text="pill(c)" @click="startRename(c, 'pill', $event)" @keydown="nameKey($event, c, 'pill')"></span></template>
             <template x-if="renaming(c, 'pill')"><span class="pill pill-ed pill-edit" :style="'width:' + ui.rename.w + 'px'"><input class="name-in" type="text" maxlength="100" spellcheck="false" autocomplete="off" :aria-label="'Name of this machine. Enter saves, Esc cancels, empty restores the original.'" x-model="ui.rename.value" @mousedown="renameDown($event)" @keydown="renameKey($event)" @blur="finishRename(true)"></span></template>
@@ -204,7 +204,7 @@
                 <span class="sp-mount" x-text="f.mountpoint" :title="f.mountpoint"></span>
                 <span class="sp-bar" role="img" :aria-label="f.mountpoint + ', ' + (f.status === 'unavailable' ? 'not mounted' : pct(f) + '% used')"><i :style="'width:' + spaceFill(f) + '%'"><b x-text="spaceInside(f)"></b></i></span>
                 <span class="sp-text" x-text="spaceText(f)"></span>
-                <template x-if="c.kind !== 'filesystem' && diskUsageHref(c)"><a class="exit sp-exit" :href="diskUsageHref(c)" target="_top" :aria-label="'Open the sensors of ' + f.mountpoint + ' in Home Assistant'" title="Open in Home Assistant"><svg aria-hidden="true"><use href="#exit"/></svg></a></template>
+                <template x-if="c.kind !== 'filesystem' && diskUsageHref(c)"><a class="exit sp-exit" :href="diskUsageHref(c)" target="_top" :aria-label="'Open the sensors of ' + f.mountpoint + ' in Home Assistant'" title="Open in Home Assistant"><svg aria-hidden="true" width="14" height="14"><use href="#exit"/></svg></a></template>
               </div>
             </template>
             <template x-if="spaceMore(c)"><div class="sp-more" x-text="'and ' + spaceMore(c) + ' more'"></div></template>
@@ -226,10 +226,10 @@
               <template x-if="!known(c) && health(c) === 'unknown' && !replicaMissing(c)"><span class="h-unk"><span class="ghost-dot" aria-hidden="true"></span>Health not known</span></template>
               <template x-if="replicaMissing(c)"><span class="h-unk h-missing" x-text="missingText"></span></template>
               <template x-if="isOpen(c) && canTune(c)">
-                <button class="tune" type="button" :aria-pressed="thrEditing(c) ? 'true' : 'false'" :aria-busy="thrWaiting(c) ? 'true' : null" :style="thrWaiting(c) ? 'opacity: 0.5' : null" :aria-label="thrEditing(c) ? 'Stop editing thresholds' : 'Edit thresholds'" title="Thresholds" @mousedown.prevent="$el.blur()" @click="toggleThr(c)"><svg aria-hidden="true"><use href="#adjust"/></svg></button>
+                <button class="tune" type="button" :aria-pressed="thrEditing(c) ? 'true' : 'false'" :aria-busy="thrWaiting(c) ? 'true' : null" :style="thrWaiting(c) ? 'opacity: 0.5' : null" :aria-label="thrEditing(c) ? 'Stop editing thresholds' : 'Edit thresholds'" title="Thresholds" @mousedown.prevent="$el.blur()" @click="toggleThr(c)"><svg aria-hidden="true" width="13" height="13"><use href="#adjust"/></svg></button>
               </template>
               <template x-if="hasDetails(c)">
-                <button class="chev" :class="known(c) ? 'unknown' : health(c)" type="button" :aria-expanded="isOpen(c) ? 'true' : 'false'" :aria-label="isOpen(c) ? 'Hide details' : 'Details'" title="Details" @mousedown.prevent="$el.blur()" @click="toggleOpen(c)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+                <button class="chev" :class="known(c) ? 'unknown' : health(c)" type="button" :aria-expanded="isOpen(c) ? 'true' : 'false'" :aria-label="isOpen(c) ? 'Hide details' : 'Details'" title="Details" @mousedown.prevent="$el.blur()" @click="toggleOpen(c)"><svg aria-hidden="true" width="12" height="8"><use href="#chevron"/></svg></button>
               </template>
             </div>
             <template x-if="known(c)"><p class="h-asof" x-text="asOf(c.h)"></p></template>
@@ -439,14 +439,14 @@
 
         <div class="c-spacer"></div>
         <div class="c-foot">
-          <span class="seen" :class="{ late: late(c) }"><template x-if="late(c)"><svg class="late-g" aria-hidden="true"><use href="#warn"/></svg></template><span x-text="lastSeen(c)"></span></span>
+          <span class="seen" :class="{ late: late(c) }"><template x-if="late(c)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></template><span x-text="lastSeen(c)"></span></span>
           <span class="act-note" x-show="footNote(c)" x-text="footNote(c)"></span>
           <span class="icons">
-            <template x-if="canSave(c)"><button class="icon" type="button" aria-label="Save as replica" title="Save as replica" :disabled="!!ui.busy['sv:' + c.id]" @click="saveReplica(c)"><svg aria-hidden="true"><use href="#replica-save"/></svg></button></template>
-            <template x-if="canDownload(c)"><button class="icon" type="button" aria-label="Download as a file" title="Download as a file" @click="download(c)"><svg aria-hidden="true"><use href="#download"/></svg></button></template>
-            <template x-if="canHide(c) && !isHidden(c)"><button class="icon" type="button" aria-label="Hide this card" title="Hide this card" @click="setHidden(c, true)"><svg aria-hidden="true"><use href="#eye"/></svg></button></template>
-            <template x-if="canHide(c) && isHidden(c)"><button class="icon" type="button" aria-label="Hidden. Show this card again" title="Hidden, click to show it again" @click="setHidden(c, false)"><svg aria-hidden="true"><use href="#eye-shut"/></svg></button></template>
-            <template x-if="canRemove(c)"><span class="rm-set" :class="{ pair: armedHa(c) }" :role="armedHa(c) ? 'group' : null" :aria-label="armedHa(c) ? removeText(c) : null" @pointerleave="$event.pointerType === 'mouse' && disarm(c)" @focusout="rmFocusOut(c, $event)" @keydown.escape="disarm(c)"><span class="rm-pair"><template x-if="armedHa(c)"><button class="icon armed rm-ha" type="button" :disabled="ui.arm.busy" @click="confirmRemove(c, ui.arm.ha)" x-text="haRemoveText()"></button></template><button class="icon trash" :class="{ armed: armed(c) }" type="button" :aria-label="armedHa(c) ? 'Remove here, from this page only' : armed(c) ? armedLabel(c) : 'Remove this card'" :title="armed(c) ? '' : 'Remove'" :disabled="armed(c) && ui.arm.busy" @click="trashClick(c)"><svg aria-hidden="true"><use href="#trash"/></svg><span class="rm-word" x-text="armedHa(c) ? 'Remove here' : 'Remove?'">Remove?</span></button></span></span></template>
+            <template x-if="canSave(c)"><button class="icon" type="button" aria-label="Save as replica" title="Save as replica" :disabled="!!ui.busy['sv:' + c.id]" @click="saveReplica(c)"><svg aria-hidden="true" width="16" height="16"><use href="#replica-save"/></svg></button></template>
+            <template x-if="canDownload(c)"><button class="icon" type="button" aria-label="Download as a file" title="Download as a file" @click="download(c)"><svg aria-hidden="true" width="16" height="16"><use href="#download"/></svg></button></template>
+            <template x-if="canHide(c) && !isHidden(c)"><button class="icon" type="button" aria-label="Hide this card" title="Hide this card" @click="setHidden(c, true)"><svg aria-hidden="true" width="16" height="16"><use href="#eye"/></svg></button></template>
+            <template x-if="canHide(c) && isHidden(c)"><button class="icon" type="button" aria-label="Hidden. Show this card again" title="Hidden, click to show it again" @click="setHidden(c, false)"><svg aria-hidden="true" width="16" height="16"><use href="#eye-shut"/></svg></button></template>
+            <template x-if="canRemove(c)"><span class="rm-set" :class="{ pair: armedHa(c) }" :role="armedHa(c) ? 'group' : null" :aria-label="armedHa(c) ? removeText(c) : null" @pointerleave="$event.pointerType === 'mouse' && disarm(c)" @focusout="rmFocusOut(c, $event)" @keydown.escape="disarm(c)"><span class="rm-pair"><template x-if="armedHa(c)"><button class="icon armed rm-ha" type="button" :disabled="ui.arm.busy" @click="confirmRemove(c, ui.arm.ha)" x-text="haRemoveText()"></button></template><button class="icon trash" :class="{ armed: armed(c) }" type="button" :aria-label="armedHa(c) ? 'Remove here, from this page only' : armed(c) ? armedLabel(c) : 'Remove this card'" :title="armed(c) ? '' : 'Remove'" :disabled="armed(c) && ui.arm.busy" @click="trashClick(c)"><svg aria-hidden="true" width="16" height="16"><use href="#trash"/></svg><span class="rm-word" x-text="armedHa(c) ? 'Remove here' : 'Remove?'">Remove?</span></button></span></span></template>
           </span>
         </div>
       </article>
@@ -492,7 +492,7 @@
             <div class="pick" role="group" aria-label="Agents that answered">
               <div class="pick-head"><span></span><span>Host</span><span>Address</span><span>Agent</span><span>Drives</span><span></span></div>
               <template x-for="r in pickRows" :key="r.id">
-                <label class="pick-row" :data-id="r.id" :class="{ on: !r.added && add.ticks[r.id], done: r.added }"><input class="tick" type="checkbox" :checked="!r.added && !!add.ticks[r.id]" :disabled="r.added" @change="add.ticks[r.id] = $event.target.checked"><span class="h"><span x-text="r.added ? r.hostname + ', already added' : r.hostname"></span><template x-if="r.sameId"><small class="sid" title="Another machine answered with the same agent id">same id</small></template></span><span class="a" :class="{ multi: (r.addresses || []).length > 1 }"><template x-for="p in rowAddressParts(r)" :key="p.text"><span class="ad" :class="{ down: p.down }"><span x-text="p.text"></span><template x-if="p.down"><small class="nr" title="Home Assistant could not reach this address"> not reachable</small></template><span x-show="!p.last">, </span></span></template></span><span class="v" x-text="r.version ? 'agent ' + r.version : ''"></span><span class="d" x-text="driveCount(r.drives)"></span><span class="k"><template x-if="r.auth === 'password'"><svg class="lock" role="img" aria-label="wants a password"><use href="#lock"/></svg></template></span><template x-if="add.rowMsg[r.id]"><span class="m" role="alert" x-text="add.rowMsg[r.id]"></span></template></label>
+                <label class="pick-row" :data-id="r.id" :class="{ on: !r.added && add.ticks[r.id], done: r.added }"><input class="tick" type="checkbox" :checked="!r.added && !!add.ticks[r.id]" :disabled="r.added" @change="add.ticks[r.id] = $event.target.checked"><span class="h"><span x-text="r.added ? r.hostname + ', already added' : r.hostname"></span><template x-if="r.sameId"><small class="sid" title="Another machine answered with the same agent id">same id</small></template></span><span class="a" :class="{ multi: (r.addresses || []).length > 1 }"><template x-for="p in rowAddressParts(r)" :key="p.text"><span class="ad" :class="{ down: p.down }"><span x-text="p.text"></span><template x-if="p.down"><small class="nr" title="Home Assistant could not reach this address"> not reachable</small></template><span x-show="!p.last">, </span></span></template></span><span class="v" x-text="r.version ? 'agent ' + r.version : ''"></span><span class="d" x-text="driveCount(r.drives)"></span><span class="k"><template x-if="r.auth === 'password'"><svg class="lock" role="img" aria-label="wants a password" width="12" height="14"><use href="#lock"/></svg></template></span><template x-if="add.rowMsg[r.id]"><span class="m" role="alert" x-text="add.rowMsg[r.id]"></span></template></label>
               </template>
             </div>
           </template>
@@ -526,7 +526,7 @@
                 <template x-for="f in g.files" :key="f.id">
                   <div class="rep-row" :data-file="f.id">
                     <label :class="{ on: add.repTicks[f.id], off: !repTickable(f) }" :title="f.valid ? f.description : f.error"><input class="tick" type="checkbox" :checked="!!add.repTicks[f.id]" :disabled="!repTickable(f)" @change="add.repTicks[f.id] = $event.target.checked"><span class="rep-name" x-text="f.name"></span><span class="rep-kind" x-text="repKind(f)"></span></label>
-                    <template x-if="canDeleteFile(f)"><button class="icon trash rep-del" :class="{ armed: repArmed(f) }" type="button" :aria-label="repArmed(f) ? 'Delete ' + f.name + '? Click again to delete it' : 'Delete ' + f.name" :title="repArmed(f) ? '' : 'Delete this file'" :disabled="repArmed(f) && add.repDel.busy" @click="repTrash(f)" @pointerleave="$event.pointerType === 'mouse' && repDisarm(f)" @blur="repDisarm(f)" @keydown.escape="repDisarm(f)"><svg aria-hidden="true"><use href="#trash"/></svg><span class="rm-word">Delete?</span></button></template>
+                    <template x-if="canDeleteFile(f)"><button class="icon trash rep-del" :class="{ armed: repArmed(f) }" type="button" :aria-label="repArmed(f) ? 'Delete ' + f.name + '? Click again to delete it' : 'Delete ' + f.name" :title="repArmed(f) ? '' : 'Delete this file'" :disabled="repArmed(f) && add.repDel.busy" @click="repTrash(f)" @pointerleave="$event.pointerType === 'mouse' && repDisarm(f)" @blur="repDisarm(f)" @keydown.escape="repDisarm(f)"><svg aria-hidden="true" width="16" height="16"><use href="#trash"/></svg><span class="rm-word">Delete?</span></button></template>
                   </div>
                 </template>
                 <template x-if="add.repDel && add.repDel.err && g.files.some((f) => f.id === add.repDel.id)">
@@ -543,7 +543,7 @@
         <template x-if="appNote">
           <p class="ha-notice app-note add-note" role="note"><span>Monitoring the drives in this Home Assistant box? <a :href="appNoteHref" target="_blank" rel="noopener" @click="openAppStore($event)">Install the SMART Sniffer App.</a></span><button class="notice-x" type="button" aria-label="Dismiss" title="Dismiss" @click="dismissAppNote()">&times;</button></p>
         </template>
-        <div class="add-foot"><template x-if="tickedLock"><span><svg class="lock" aria-hidden="true"><use href="#lock"/></svg> wants a password, asked for on its card after you add it</span></template><template x-if="add.err"><span class="add-err" role="alert" x-text="add.err"></span></template><button class="btn btn-primary" type="button" :disabled="!tickCount || add.busy" @click="addTicked()" x-text="add.busy ? 'Adding' : (tickCount ? 'Add ' + tickCount : 'Add')"></button></div>
+        <div class="add-foot"><template x-if="tickedLock"><span><svg class="lock" aria-hidden="true" width="12" height="14"><use href="#lock"/></svg> wants a password, asked for on its card after you add it</span></template><template x-if="add.err"><span class="add-err" role="alert" x-text="add.err"></span></template><button class="btn btn-primary" type="button" :disabled="!tickCount || add.busy" @click="addTicked()" x-text="add.busy ? 'Adding' : (tickCount ? 'Add ' + tickCount : 'Add')"></button></div>
       </div>
     </template>
   </div>

@@ -3043,6 +3043,19 @@ def test_a_long_system_name_never_runs_into_the_counts_on_a_phone(page, width, t
     p.shot(f"r3d-long-system-{width}")
 
 
+def test_closing_plus_while_its_scan_starts_leaves_no_error(page):
+    """Opened from the ghost machine row and closed at once, the scan the +
+    card starts may answer after it is closed: nothing is written then."""
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    for _ in range(6):
+        p.frame.locator("button.mrow-ghost").click()
+        p.frame.locator(".ghost-open .plus-close").click()
+        p.frame.locator("button.mrow-ghost").wait_for()
+    p.page.wait_for_timeout(800)
+    assert not p.errors, p.errors
+
+
 # ── v1.2 round 4: the header's two lines of shapes ──────────────────────
 
 _SET_FS = """([id, list, items]) => {
@@ -3236,6 +3249,16 @@ def test_a_filesystem_on_two_cards_has_one_pie(page):
     assert len(src["merged"] + src["own"]) == len(set(src["merged"] + src["own"])) + 1
     assert _section(p, "HAOS").locator(".pie").count() == len(set(src["merged"] + src["own"]))
     assert not p.errors, p.errors
+
+
+def test_every_icon_has_its_own_size():
+    """Each inline icon carries width and height attributes, so a browser
+    that sizes SVG differently (Safari) still draws it."""
+    html = (ROOT / "custom_components" / "smart_sniffer" / "panel" / "index.html").read_text(encoding="utf-8")
+    svgs = re.findall(r"<svg\b[^>]*>", html)
+    icons = [t for t in svgs if 'style="position:absolute' not in t and "width=\"0\"" not in t]
+    missing = [t for t in icons if " width=" not in t or " height=" not in t]
+    assert not missing, missing
 
 
 @pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])

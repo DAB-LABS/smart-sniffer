@@ -3017,7 +3017,14 @@ function cc() {
       }
       this.add.last = { block, port: portText };
       this.add.scan = { state: 'running', probed: 0, total: 0, found: [], block, port };
+      const scan = this.add.scan;
       const r = await this.request('fleet/scan', { method: 'POST', body: { block, port } });
+      // The + card closed, or another scan started, while this one was
+      // being asked for: it is stopped, and nothing here is touched.
+      if (!this.add.open || this.add.scan !== scan) {
+        if (r.ok && r.data && r.data.scan_id) this.request(`fleet/scan/${enc(r.data.scan_id)}`, { method: 'DELETE' });
+        return;
+      }
       if (r.data && r.data.error === 'too_wide') {
         this.add.scan = null;
         this.add.last = null;

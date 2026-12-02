@@ -683,7 +683,7 @@ a.btn.ax-raw { text-decoration: none; }
    health box neutral grey, "Last known" with the time of the last answer,
    its problem rows in grey (history, not live). */
 .seen.late { color: var(--maybe); display: inline-flex; align-items: baseline; gap: 6px; }
-.late-g { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none;
+.late-g { min-width: 11px; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none;
           /* On the text's baseline, then raised so its middle is the middle
              of the capitals and digits beside it (about 0.36em high in
              these fonts), on the first line when the text wraps. */
@@ -746,7 +746,7 @@ a.btn.ax-raw { text-decoration: none; }
    the warning sign right after it. Name, system and address keep their
    colours. */
 .hh-off { display: inline-flex; color: var(--maybe); flex: none; margin-left: -6px; }
-.hh-off .late-g { width: 11px; height: 11px; }
+.hh-off .late-g { min-width: 11px; width: 11px; height: 11px; }
 .hg.late .hh-meta .m-agent { color: var(--maybe); }
 /* The name, in its own cell over the fold button: a click on it renames
    (dashed underline and a text cursor under the pointer); HAOS and the
@@ -852,3 +852,7 @@ a.btn.ax-raw { text-decoration: none; }
   .hh-nm { grid-row: 2; align-self: end; margin-top: 9px; }
   .hh-name-box { min-width: 0; width: 100%; }
 }
+
+/* Every icon keeps its size in a flex row (Safari can shrink an SVG with
+   no intrinsic size to nothing). */
+.exit svg, .grip svg, .lay-g, .fold-all svg, .hh-chev svg, .chev svg, .icon svg, .copy svg, .tune svg, .late-g { flex: none; overflow: visible; }

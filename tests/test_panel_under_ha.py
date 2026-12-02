@@ -964,3 +964,26 @@ def test_machine_order_is_stored_for_every_admin(tmp_path, monkeypatch):
             await H.call(hass, viewer, "machines/order", order=[NAS])
         assert err.value.code == "unauthorized"
     run(tmp_path, body, monkeypatch)
+
+
+def test_views_are_written_while_polls_come_faster_than_the_write_delay(tmp_path, monkeypatch):
+    """A delayed write asked for again waits again: asked on every 60 s poll
+    with a 120 s delay, a view would only reach the disk at stop. It is
+    asked once per delay, and writes the newest view."""
+    state_mod = __import__("custom_components.smart_sniffer.panel_state", fromlist=["x"])
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(state_mod, "_now", lambda: clock["t"])
+
+    async def body(hass, board, conn):
+        views = H.panel_data.panel_data(hass).views
+        store = views._store(NAS)
+        asked = []
+        monkeypatch.setattr(store, "async_delay_save", lambda func, delay: asked.append(func))
+        views.put(NAS, {"n": 1})
+        clock["t"] += 60
+        views.put(NAS, {"n": 2})
+        assert len(asked) == 1 and asked[0]() == {"n": 2}
+        clock["t"] += 61
+        views.put(NAS, {"n": 3})
+        assert len(asked) == 2 and asked[1]() == {"n": 3}
+    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])

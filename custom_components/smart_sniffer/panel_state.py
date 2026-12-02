@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -45,6 +46,10 @@ VIEW_STORE_MINOR = 1
 VIEW_SAVE_DELAY = 120  # seconds; Home Assistant writes delayed saves at stop
 
 MAX_NAME = 100  # the longest card or machine name kept, as the App kept them
+
+
+def _now() -> float:
+    return time.monotonic()
 
 
 def empty_panel_state() -> dict[str, Any]:
@@ -188,6 +193,8 @@ class ViewStores:
         self._stores: dict[str, Store] = {}
         self._views: dict[str, dict[str, Any] | None] = {}
         self._loading: dict[str, asyncio.Future] = {}
+        # entry_id -> when its delayed write was asked for (monotonic).
+        self._asked: dict[str, float] = {}
 
     def _store(self, entry_id: str) -> Store:
         store = self._stores.get(entry_id)
@@ -219,14 +226,24 @@ class ViewStores:
         return self._views[entry_id]
 
     def put(self, entry_id: str, view: dict[str, Any]) -> None:
-        """Keep a good view, written later (and at stop)."""
+        """Keep a good view, written later (and at stop).
+
+        Every answered poll puts one (v1.2). A delayed write asked again
+        starts its wait again, so with a poll shorter than the delay it
+        would only be written at stop: it is asked once per delay instead,
+        and writes the newest view when it runs."""
         if self._views.get(entry_id) == view:
             return
         self._views[entry_id] = view
+        now = _now()
+        if now - self._asked.get(entry_id, -VIEW_SAVE_DELAY - 1) <= VIEW_SAVE_DELAY:
+            return
+        self._asked[entry_id] = now
         self._store(entry_id).async_delay_save(lambda: self._views.get(entry_id), VIEW_SAVE_DELAY)
 
     async def async_remove(self, entry_id: str) -> None:
         self._views.pop(entry_id, None)
+        self._asked.pop(entry_id, None)
         store = self._stores.pop(entry_id, None) or _ViewStore(
             self.hass, VIEW_STORE_VERSION, f"{VIEW_STORE_PREFIX}.{entry_id}",
             minor_version=VIEW_STORE_MINOR,
