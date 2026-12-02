@@ -2765,6 +2765,68 @@ def test_rename_a_machine_from_its_header(page):
     assert not p.errors, p.errors
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_ghost_machine_row_spans_the_list_and_opens_plus(page, width):
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    ghost = p.frame.locator("section.plus-row button.mrow-ghost")
+    assert ghost.locator(".g-txt").inner_text().strip() == "Add a machine, or a replica for testing"
+    # The last row, the full width of the list, left to right.
+    hosts = _box(p.frame.locator(".hosts"))
+    g = _box(ghost)
+    assert abs(g["x"] - hosts["x"]) < 1 and abs(g["width"] - hosts["width"]) < 1
+    last = _box(_sections(p).last)
+    assert g["y"] > last["y"] + last["height"] - 1
+    rule = _box(p.frame.locator(".mx-bar"))
+    assert abs((g["x"] + g["width"]) - (rule["x"] + rule["width"])) < 1
+    ghost.click()
+    open_ = p.frame.locator(".card.ghost-open")
+    open_.wait_for()
+    assert ghost.count() == 0
+    assert p.frame.locator("section.plus-row .card.ghost-open").count() == 1
+    p.frame.locator(".ghost-open .plus-close").click()
+    assert p.wait(lambda: ghost.count() == 1)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+
+
+def test_replicas_section_starts_last_moves_like_a_machine_and_adds_a_replica(page):
+    p = page("replica", storage={})
+    _sections(p).first.wait_for()
+    assert _names(p)[-1] == "REPLICAS"
+    rep = _section(p, "REPLICAS")
+    assert rep.locator(".hh-meta").inner_text().strip() == "Test drives"
+    assert rep.locator(".hh-name.hh-fixed").count() == 1
+    # Movable like any machine: a grip, arrow keys, kept.
+    grip = rep.locator(".hh-grip")
+    assert grip.count() == 1
+    before = _names(p)
+    grip.focus()
+    p.page.keyboard.press("ArrowUp")
+    want = before[:-2] + ["REPLICAS", before[-2]]
+    assert p.wait(lambda: _names(p) == want)
+    assert p.wait(lambda: len(_machine_order(p)) == len(before))
+    _reload(p)
+    _sections(p).first.wait_for()
+    assert _names(p) == want
+    # Open: its last card is Add a replica, which opens + on the Replica area.
+    rep = _section(p, "REPLICAS")
+    rep.locator("button.hh").click()
+    ghost = rep.locator("button.card.ghost-rep")
+    ghost.wait_for()
+    cards = rep.locator(".grid > .card")
+    assert cards.last.get_attribute("class").split() == ["card", "ghost", "ghost-rep"]
+    assert ghost.inner_text().replace("\n", " ").strip() == "+ Add a replica"
+    p.shot("r3-replicas-open")
+    ghost.click()
+    area = p.frame.locator(".ghost-open .area-replica")
+    area.wait_for()
+    assert p.wait(lambda: area.evaluate("(a) => a.contains(document.activeElement)"))
+    assert p.wait(lambda: 0 <= _box(area)["y"] < 900)
+    assert rep.locator("button.card.ghost-rep").count() == 0
+    assert not p.errors, p.errors
+
+
 def _rgb(loc):
     return loc.evaluate("(e) => getComputedStyle(e).color")
 
@@ -2916,6 +2978,40 @@ def test_the_warning_sign_is_centred_on_its_text(page, width):
     text = line.locator("span").first
     d2 = _mid_y(line.locator("svg")) - text.evaluate(_CAP_MIDDLE)
     assert abs(d1) <= 0.75 and abs(d2) <= 0.75, (d1, d2)
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (390, True), (375, True)])
+def test_the_ghost_row_text_runs_across_the_list(page, width, touch):
+    """The ghost machine row: its + at the left, its text across the full
+    width of the list (never in the header grid's name column), on at most
+    two lines, inside the dashed box the width of the list."""
+    p = page(width=width, storage={}, touch=touch, height=812 if width == 375 else 900)
+    _sections(p).first.wait_for()
+    ghost = p.frame.locator("button.mrow-ghost")
+    plus, txt = ghost.locator(".g-plus"), ghost.locator(".g-txt")
+    hosts, g = _box(p.frame.locator(".hosts")), _box(ghost)
+    assert abs(g["x"] - hosts["x"]) < 1 and abs(g["width"] - hosts["width"]) < 1
+    pb, tb = _box(plus), _box(txt)
+    assert plus.is_visible() and pb["width"] >= 40 and pb["height"] >= 14
+    # Drawn in CSS, two bars in its own slot: no font glyph or SVG that a
+    # phone can lose, and the row is quiet by colour, never by opacity.
+    bars = plus.evaluate("""(e) => ['::before', '::after'].map((w) => { const c = getComputedStyle(e, w);
+        return [c.content, parseFloat(c.width), parseFloat(c.height), c.backgroundColor]; })""")
+    assert all(b[0] != "none" for b in bars), bars
+    assert sorted((min(b[1], b[2]), max(b[1], b[2])) for b in bars) == [(1.5, 14), (1.5, 14)], bars
+    assert all(b[3] not in ("rgba(0, 0, 0, 0)", "transparent") for b in bars), bars
+    assert float(ghost.evaluate("(e) => getComputedStyle(e).opacity")) == 1
+    assert tb["x"] - g["x"] >= 40  # the slot is there: the text starts after it
+    assert pb["x"] < tb["x"] and pb["x"] - g["x"] < 40
+    # The text takes the rest of the row, right to the box's padding.
+    assert tb["x"] + tb["width"] >= g["x"] + g["width"] - 20
+    line = float(txt.evaluate("(e) => parseFloat(getComputedStyle(e).lineHeight)"))
+    assert tb["height"] <= 2 * line + 1
+    if width >= 390:
+        assert tb["height"] <= line + 1  # one line where it fits
+    assert g["height"] < 70
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
     assert not p.errors, p.errors
 
 

@@ -117,7 +117,8 @@
 
   <!-- ═══ The cards: a card per drive, pool or filesystem. All devices:
        one grid, then +. By machine (v1.2): a section per machine, its
-       header over its own grid, then + on its own. The headers share one grid's columns down the page: grip,
+       header over its own grid, then the ghost machine (+) as the last
+       row. The headers share one grid's columns down the page: grip,
        chevron, name, meta (system, address, agent), counts, the
        not-answering icon and the squares. The name sits in its own cell
        over the fold button: a click on it renames the machine, a click
@@ -149,7 +150,12 @@
         </span>
       </div>
     </template>
-    <div class="hg-body" x-show="!g.folded">
+    <!-- The ghost machine: the last row of By machine, the width of the
+         list; it opens the + card here. -->
+    <template x-if="g.plus && layout === 'machine' && !add.open">
+      <button class="mrow-ghost" type="button" aria-expanded="false" @click="openAdd()"><span class="g-row"><span class="g-plus" aria-hidden="true"></span><span class="g-txt" x-text="info && info.replica ? 'Add a machine, or a replica for testing' : 'Add a machine'">Add a machine</span></span></button>
+    </template>
+    <div class="hg-body" x-show="!g.folded && !(g.plus && layout === 'machine' && !add.open)">
   <div class="grid" :class="{ dragging: !!drag }">
     <template x-for="c in g.cards" :key="c.id">
       <article class="card" :class="cardClass(c)" :data-card="c.id" :aria-label="pill(c) + ', ' + title(c)">
@@ -446,8 +452,17 @@
       </article>
     </template>
 
-    <!-- The + card: one for the page, always last, never dragged. -->
-    <template x-if="g.plus && !add.open">
+    <!-- The Replicas section's last card, open: Add a replica, which opens
+         the + card on its Replica area. -->
+    <template x-if="g.h && g.h.kind === 'replica' && !add.open">
+      <button class="card ghost ghost-rep" type="button" aria-expanded="false" @click="openAdd('replica')">
+        <span class="plus" aria-hidden="true">+</span>
+        <span class="ghost-sub">Add a replica</span>
+      </button>
+    </template>
+    <!-- The + card: one for the page, always last, never dragged. In By
+         machine the ghost machine row stands for it until it is open. -->
+    <template x-if="g.plus && !add.open && layout !== 'machine'">
       <button class="card ghost" type="button" aria-expanded="false" @click="openAdd()">
         <span class="plus" aria-hidden="true">+</span>
         <span class="ghost-sub" x-text="info && info.replica ? 'Add a machine, or a replica for testing' : 'Add a machine'">Add a machine</span>

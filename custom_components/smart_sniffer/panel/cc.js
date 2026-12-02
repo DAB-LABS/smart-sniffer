@@ -2669,7 +2669,10 @@ function cc() {
       this.orderedCards.forEach((c, i) => { if (c.h && !first.has(c.h.id)) first.set(c.h.id, i); });
       const sorted = (list, rank) => list.map((h, i) => ({ h, i, o: rank(h) }))
         .sort((a, b) => (a.o - b.o) || (a.i - b.i)).map((x) => x.h);
-      const byCards = sorted(hosts, (h) => (first.has(h.id) ? first.get(h.id) : Infinity));
+      // The Replicas section starts at the bottom, above the ghost machine;
+      // moved, it stays where it was put, like any machine.
+      const byCards = sorted(hosts, (h) => (h.kind === 'replica' ? Infinity
+        : first.has(h.id) ? first.get(h.id) : Number.MAX_SAFE_INTEGER));
       const order = this.mdragOrder || this.machineOrder;
       if (!order.length) return byCards;
       const at = new Map(order.map((id, i) => [id, i]));
@@ -2694,6 +2697,7 @@ function cc() {
       return this.shownCards.filter((c) => c.h && c.h.id === h.id);
     },
     hhName(h) {
+      if (h.kind === 'replica') return 'REPLICAS';
       return this.hostName(h).toUpperCase();
     },
     // ── Renaming a machine from its header (v1.2 r3) ────────────────
@@ -2937,10 +2941,12 @@ function cc() {
     // new ones ticked; then the block around Home Assistant is scanned, as
     // the HA App 0.3.1 did. The Add area is scrolled into view and the
     // keyboard is in its first field.
-    async openAdd() {
+    // area 'replica' (the Replicas section's Add a replica, v1.2): its
+    // Replica area is the one scrolled to, with the keyboard in it.
+    async openAdd(area) {
       this.add.open = true;
       this.add.listed = false;
-      this.showAdd();
+      this.showAdd(area);
       this.loadReplicas();
       const r = await this.ws({ type: 'net/list' });
       if (!this.add.open) return;
@@ -2951,13 +2957,15 @@ function cc() {
       if (!this.add.block) this.add.block = this.defaultBlock();
       if (this.add.block && !this.add.scan) this.scan();
     },
-    showAdd() {
+    showAdd(where) {
       this.$nextTick(() => {
-        const area = document.querySelector('.ghost-open');
-        if (!area) return;
+        const open = document.querySelector('.ghost-open');
+        if (!open) return;
+        const area = (where === 'replica' && open.querySelector('.area-replica')) || open;
         const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         area.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
-        const first = area.querySelector('.add-body input, .add-body button, .add-body select');
+        const first = area === open ? area.querySelector('.add-body input, .add-body button, .add-body select')
+          : area.querySelector('input:not([disabled]), button:not([disabled])');
         if (first) first.focus({ preventScroll: true });
       });
     },
