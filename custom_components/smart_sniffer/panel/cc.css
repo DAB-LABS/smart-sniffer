@@ -667,3 +667,18 @@ table.attrs .thr-in.rep-in { width: 128px; max-width: 128px; }
 .import-note .imp-skipped li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .ax-token code { overflow-wrap: anywhere; word-break: break-word; }
 a.btn.ax-raw { text-decoration: none; }
+
+/* ── v1.2: a machine that stopped answering ─────────────────────────────
+   Stage 1 (about three missed polls): the footer line in the Maybe colour
+   with the not-answering icon. Stage 2 (a day): readings at 60%; the
+   title, pill and where line stay full so the card can be found; the
+   health box neutral grey, "Last known" with the time of the last answer,
+   its problem rows in grey (history, not live). */
+.seen.late { color: var(--maybe); display: inline-flex; align-items: center; gap: 6px; }
+.late-g { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.card.stale-2 .c-stats, .card.stale-2 .c-vitals, .card.stale-2 .space { opacity: 0.6; }
+.hbox.known { border-color: rgb(143 143 143 / 0.35); }
+.h-known { color: var(--grey); white-space: nowrap; }
+.h-asof { margin: 1px 0 0; font-family: var(--mono); font-size: 0.7rem; color: var(--dim); }
+.hbox.known .pw-row .lb, .hbox.known .pw-row .pw-val { color: var(--grey); }
+.hbox.known .c-note { margin-top: 4px; }

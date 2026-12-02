@@ -31,7 +31,9 @@ POST /fake/control {"action": ...}: down, up (a machine stops or starts
 answering), hold_cards and release_cards (the page's first load waits),
 poll (a machine's new read pushed), fill (the Replica up to
 its caps), drive (a drive from a fixture file, {"fixture": "<path under
-tests/fixtures>"}, added to a machine's read).
+tests/fixtures>"}, added to a machine's read), age (v1.2: a machine
+stops answering, its last answer {"seconds": n} ago, optionally with
+its poll interval {"scan_interval": s}).
 
 + > Replica is the integration's own: its library folders live in the
 test core's config folder (the drop folder in a temporary one), and the
@@ -460,6 +462,18 @@ class Backend:
             dr.async_get(self.hass).async_get_or_create(
                 config_entry_id=entry_id, identifiers={(H.DOMAIN, drive["id"])},
                 name=drive["model"], model=drive["model"], serial_number=drive["serial"])
+        elif action == "age" and coord is not None:
+            from datetime import UTC, datetime, timedelta  # noqa: PLC0415
+
+            pd = H.panel_data.panel_data(self.hass)
+            coord.last_update_success = False
+            pd.read_at[entry_id] = H.panel_data.utc_text(
+                datetime.now(UTC) - timedelta(seconds=float(body.get("seconds", 0))))
+            pd._built.pop(entry_id, None)
+            if "scan_interval" in body:
+                entry = self.hass.config_entries.async_get_entry(entry_id)
+                self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, "scan_interval": int(body["scan_interval"])})
         elif action == "up" and coord is not None:
             coord.last_update_success = True
             H.panel_data.panel_data(self.hass).read_at[entry_id] = H.panel_data.utc_text()

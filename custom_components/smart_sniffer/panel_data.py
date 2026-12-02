@@ -34,9 +34,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .agent_identity import ENTRY_AGENT_MOCK
 from .attention import get_thresholds
-from .const import CONF_TOKEN, DOMAIN, FILESYSTEMS_KEY, POOLS_KEY
+from .const import CONF_SCAN_INTERVAL, CONF_TOKEN, DEFAULT_SCAN_INTERVAL, DOMAIN, FILESYSTEMS_KEY, POOLS_KEY
 from .host_name import APP_HOST, entry_host, is_app_entry
 from .panel_state import PanelState, ViewStores
+from .poll_timeout import AGENT_POLL_TIMEOUT
 from .panel_view import (
     build_items,
     card_id,
@@ -63,6 +64,30 @@ REPLICA_ENABLED = True
 
 # The HA App's slug in the Supervisor's app list.
 APP_SLUG_SUFFIX = "_smart_sniffer_agent"
+
+
+# A machine that stopped answering (v1.2). The page counts from its last
+# answer (the drive poll that last succeeded): stage 1 (the footer amber,
+# the not-answering icon) after about three missed polls, never sooner
+# than STALE_MIN and never later than STALE_CAP; stage 2 (readings faded,
+# "Last known", squares dimmed) after STALE_LONG.
+STALE_MIN = 3 * 60  # seconds
+STALE_CAP = 60 * 60
+STALE_LONG = 24 * 60 * 60
+
+
+def poll_interval(entry: ConfigEntry) -> int:
+    """The entry's poll interval in seconds, as its coordinators use it."""
+    try:
+        return max(1, int(entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)))
+    except (TypeError, ValueError):
+        return DEFAULT_SCAN_INTERVAL
+
+
+def stale_after(interval: int) -> int:
+    """Seconds from the last answer to stage 1: three polls and one poll's
+    time limit, at least STALE_MIN, at most STALE_CAP."""
+    return min(max(3 * interval + AGENT_POLL_TIMEOUT, STALE_MIN), STALE_CAP)
 
 
 def utc_text(when: datetime | None = None) -> str:
@@ -163,6 +188,10 @@ def host_object(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "entry_url": f"{INTEGRATION_URL}#config_entry={entry.entry_id}",
         "added_at": utc_text(entry.created_at) if isinstance(
             getattr(entry, "created_at", None), datetime) else None,
+        # v1.2: when the page shows the machine as not answering.
+        "scan_interval": poll_interval(entry),
+        "stale_after": stale_after(poll_interval(entry)),
+        "stale_long": STALE_LONG,
     }
 
 
@@ -221,11 +250,11 @@ def fresh_response(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any] | 
     pd = panel_data(hass)
     thresholds = json.dumps(entry.data.get("thresholds") or {}, sort_keys=True, default=str)
     label = entry_host(entry.data, entry.title, entry.source) or str(agent_address(entry.data))
-    key = (id(data), thresholds, label, id(health))
+    read_at = pd.read_at.get(entry.entry_id) or utc_text()
+    key = (id(data), thresholds, label, id(health), read_at)
     built = pd._built.get(entry.entry_id)
     if built is not None and built[0] == key:
         return built[1]
-    read_at = pd.read_at.get(entry.entry_id) or utc_text()
     drives = {k: v for k, v in data.items() if not str(k).startswith("_")}
     pools = data.get(POOLS_KEY)
     items, fs_cards = build_items(
@@ -250,6 +279,17 @@ def fresh_response(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any] | 
     }
     pd._built[entry.entry_id] = (key, response)
     return response
+
+
+def keep_view(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """After a poll that answered: the machine's view kept for the next run
+    (v1.2; before, only a page's build kept it). Never raises."""
+    try:
+        fresh = fresh_response(hass, entry)
+        if fresh is not None:
+            panel_data(hass).views.put(entry.entry_id, fresh)
+    except Exception:  # noqa: BLE001 - monitoring never depends on the panel
+        _LOGGER.exception("SMART Sniffer panel: the view of %s was not kept", entry.entry_id)
 
 
 async def async_response(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
@@ -451,7 +491,8 @@ async def async_cards(hass: HomeAssistant) -> dict[str, Any]:
             continue
         if machine is not None:
             machines.append(machine)
-    return {"info": page_info(hass), "state": page_state(pd), "machines": machines}
+    return {"info": page_info(hass), "state": page_state(pd), "machines": machines,
+            "now": utc_text()}
 
 
 # ── Agentic access ──────────────────────────────────────────────────────────

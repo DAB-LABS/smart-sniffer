@@ -87,16 +87,38 @@ def browser_():
         b.close()
 
 
+# The layout the tests before v1.2 were written for: All devices. A test of
+# the layouts passes storage={} (a browser the page has never seen).
+STORAGE_ALL = {"smart_sniffer.v1.layout": "all"}
+
+
 class Page:
     """The shell page and the panel's frame inside it."""
 
-    def __init__(self, browser, base, scenario="board", width=1280, shell="", height=900, touch=False):
+    def __init__(self, browser, base, scenario="board", width=1280, shell="", height=900, touch=False,
+                 storage=STORAGE_ALL, no_storage=False, clock_ahead_ms=0):
         _post(base, "/fake/reset", {"scenario": scenario})
         self.base = base
         self.errors: list[str] = []
         # touch: a phone (a touch screen that cannot hover).
         self.page = browser.new_page(viewport={"width": width, "height": height}, has_touch=touch,
                                      is_mobile=touch)
+        # v1.2: the page's own storage in this browser before it loads, once
+        # (a reload keeps what the page saved); no_storage: every access to
+        # it throws, as in a browser that refuses it; clock_ahead_ms: this
+        # browser's clock is off by that much.
+        if no_storage:
+            self.page.add_init_script(
+                "Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } });")
+        elif storage:
+            self.page.add_init_script(
+                "(() => { try { if (sessionStorage.getItem('pw-seeded')) return;"
+                " sessionStorage.setItem('pw-seeded', '1');"
+                f" const s = {json.dumps(storage)};"
+                " Object.keys(s).forEach((k) => localStorage.setItem(k, s[k])); } catch (e) {} })();")
+        if clock_ahead_ms:
+            self.page.add_init_script(
+                f"(() => {{ const real = Date.now; Date.now = () => real.call(Date) + {int(clock_ahead_ms)}; }})();")
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         # The test shell has no favicon; a full Chromium asks for one.
         self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error"
@@ -2098,3 +2120,93 @@ def test_plus_opened_before_the_first_load_lists_the_replicas(browser_, backend)
         assert not errors, errors
     finally:
         page.close()
+
+
+# ── v1.2: a machine that stopped answering ──────────────────────────────
+
+NAS_ID = "01NAS00000000000000000000B"
+MAC_ID = "01MAC00000000000000000000C"
+HAOS_ID = "01HAOS0000000000000000000A"
+PI_ID = "01PI000000000000000000000D"
+
+
+def _age(p, entry_id, seconds, **extra):
+    _post(p.base, "/fake/control", {"action": "age", "entry_id": entry_id, "seconds": seconds, **extra})
+
+
+def _cards_of(p, pill):
+    return p.frame.locator("article.card", has=p.frame.locator(".pill", has_text=pill))
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_stage_two_on_every_card_of_the_machine(page, width):
+    """A day without an answer: every card of the machine (drives, the pool,
+    the filesystem) fades its readings, says "not answering" in amber with
+    the icon, and a health box says what it last knew, as of when."""
+    p = page(width=width)
+    p.card("NAS-01").wait_for()
+    _age(p, NAS_ID, 2 * 86400 + 600)
+    cards = _cards_of(p, "NAS-01")
+    assert p.wait(lambda: cards.count() > 0 and cards.count() == p.frame.locator(
+        "article.card.stale-2", has=p.frame.locator(".pill", has_text="NAS-01")).count())
+    kinds = set()
+    for i in range(cards.count()):
+        card = cards.nth(i)
+        seen = card.locator(".seen")
+        assert "late" in (seen.get_attribute("class") or "")
+        assert seen.locator("svg.late-g").count() == 1
+        assert "2 days ago, not answering" in seen.inner_text()
+        box = card.locator(".hbox")
+        if box.count():
+            assert "known" in box.get_attribute("class")
+            assert box.locator(".h-known").inner_text().startswith("Last known: ")
+            assert re.match(r"as of \w{3} \d{1,2} \w{3}, \d{2}:\d{2}$", box.locator(".h-asof").inner_text())
+            kinds.add("box")
+        else:
+            kinds.add("filesystem")
+        opacity = card.evaluate("""(c) => { const e = c.querySelector('.c-stats, .c-vitals, .space');
+                                            return e ? getComputedStyle(e).opacity : null; }""")
+        assert opacity in (None, "0.6"), opacity
+    assert kinds == {"box", "filesystem"}
+    texts = [t.strip() for t in cards.locator(".h-known").all_inner_texts()]
+    assert "Last known: Attention" in texts
+    # The other machines are not touched.
+    haos = _cards_of(p, "HAOS")
+    assert haos.count() and p.frame.locator("article.card.stale-2", has=p.frame.locator(
+        ".pill", has_text="HAOS")).count() == 0
+    assert not p.errors, p.errors
+    p.shot(f"stale-2-{width}")
+
+
+def test_one_missed_poll_says_not_answering_and_stage_one_comes_by_the_clock(page):
+    """1.1's words after one miss stay; amber and the icon wait for about
+    three polls. The page moves on by its own clock, with no push, and on
+    the server's clock: this browser's runs two hours ahead."""
+    p = page(clock_ahead_ms=2 * 3600 * 1000)
+    p.card("NAS-01").wait_for()
+    # A 10 s poll: stage 1 at three minutes. Last answer 174 s ago.
+    _age(p, NAS_ID, 174, scan_interval=10)
+    nas = p.card("NAS-01").locator(".seen")
+    assert p.wait(lambda: "not answering" in nas.inner_text())
+    assert "late" not in (nas.get_attribute("class") or "")
+    assert "min ago" in nas.inner_text() and "h ago" not in nas.inner_text()
+    # No push from here on: the clock alone moves it.
+    assert p.wait(lambda: "late" in (nas.get_attribute("class") or ""), timeout=15)
+    assert nas.locator("svg.late-g").count() == 1
+    assert p.frame.locator("article.card.stale-2").count() == 0
+    # studio-mac (3 h, a 60 s poll) is at stage 1 already, not 2.
+    mac = p.card("STUDIO-MAC").locator(".seen")
+    assert "late" in mac.get_attribute("class")
+    assert not p.errors, p.errors
+
+
+def test_a_long_poll_interval_waits_up_to_an_hour(page):
+    p = page()
+    p.card("NAS-01").wait_for()
+    # Every two hours: stage 1 is capped at one hour.
+    _age(p, NAS_ID, 40 * 60, scan_interval=7200)
+    nas = p.card("NAS-01").locator(".seen")
+    assert p.wait(lambda: "40 min ago, not answering" in nas.inner_text())
+    assert "late" not in (nas.get_attribute("class") or "")
+    _age(p, NAS_ID, 61 * 60)
+    assert p.wait(lambda: "late" in (nas.get_attribute("class") or ""))

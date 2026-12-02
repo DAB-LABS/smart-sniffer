@@ -152,7 +152,8 @@ async def ws_cards(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 @_command({"type": "machine", vol.Required("entry_id"): ENTRY_ID})
 async def ws_machine(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     entry = _entry(hass, msg["entry_id"])
-    return {"machine": await async_machine(hass, entry), "entry_id": entry.entry_id}
+    return {"machine": await async_machine(hass, entry), "entry_id": entry.entry_id,
+            "now": utc_text()}
 
 
 @_command({"type": "refresh"})
@@ -696,7 +697,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
             if machine is None:
                 send({"type": "machine_removed", "entry_id": entry_id})
             else:
-                send({"type": "machine", "machine": machine})
+                send({"type": "machine", "machine": machine, "now": utc_text()})
 
     @callback
     def fire(_now: Any = None) -> None:

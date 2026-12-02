@@ -46,7 +46,7 @@ from .device_removal import (
 )
 from .coordinator import AgentHealthCoordinator, SmartSnifferCoordinator, \
     dismiss_entry_notifications
-from .panel_data import SIGNAL_PANEL_UPDATE, panel_data, utc_text
+from .panel_data import SIGNAL_PANEL_UPDATE, keep_view, panel_data, utc_text
 from .panel_view import THRESHOLD_MAX, clean_stored_thresholds
 from .source import agent_address, is_replica_data
 
@@ -188,15 +188,23 @@ def _panel_hooks(hass: HomeAssistant, entry: ConfigEntry,
                  health_coordinator: AgentHealthCoordinator) -> None:
     """Tell the panel about every poll of this entry (v0.9): the time of the
     last one that answered, and a signal its open pages listen to. Never
-    raises; the panel only reads what entries publish."""
+    raises; the panel only reads what entries publish.
+
+    Every poll that answered also keeps the machine's view for the panel
+    (v1.2), so after a restart with the machine down the page shows its
+    last answer, and the time of it, even if no page was open before.
+    "Not answering" is this drive poll failing; the separate health check
+    of the agent never stands in for it."""
     try:
         pd = panel_data(hass)
         if coordinator.last_update_success:
             pd.read_at[entry.entry_id] = utc_text()
+            keep_view(hass, entry)
 
         def on_update() -> None:
             if coordinator.last_update_success:
                 pd.read_at[entry.entry_id] = utc_text()
+                keep_view(hass, entry)
             async_dispatcher_send(hass, SIGNAL_PANEL_UPDATE, entry.entry_id)
 
         def on_health() -> None:

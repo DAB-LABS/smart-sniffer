@@ -40,6 +40,7 @@
   <symbol id="chevron" viewBox="0 0 20 12"><path d="M2 2l8 8 8-8"/></symbol>
   <symbol id="glass" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></symbol>
   <symbol id="adjust" viewBox="0 0 512 512" fill="currentColor"><path d="M461.913,72.348H283.78c-15.245-20.262-39.485-33.391-66.737-33.391c-27.252,0-51.492,13.129-66.737,33.391H50.087 C22.469,72.348,0,94.817,0,122.435c0,27.618,22.469,50.087,50.087,50.087h100.22c15.245,20.262,39.485,33.391,66.737,33.391 c27.252,0,51.492-13.129,66.737-33.391h178.133c27.618,0,50.087-22.469,50.087-50.087C512,94.817,489.531,72.348,461.913,72.348z M135.245,139.13H50.087c-9.206,0-16.696-7.49-16.696-16.696c0-9.206,7.49-16.696,16.696-16.696h85.158 c-1.1,5.396-1.68,10.979-1.68,16.696C133.565,128.151,134.145,133.734,135.245,139.13z M217.043,172.522 c-27.618,0-50.087-22.469-50.087-50.087c0-27.618,22.469-50.087,50.087-50.087c27.618,0,50.087,22.469,50.087,50.087 C267.13,150.053,244.661,172.522,217.043,172.522z M461.913,139.13H298.842c1.1-5.396,1.68-10.979,1.68-16.696 c0-5.717-0.58-11.3-1.68-16.696h163.071c9.206,0,16.696,7.49,16.696,16.696C478.609,131.641,471.119,139.13,461.913,139.13z"/><path d="M461.913,339.478h-77.959c-15.245-20.262-39.485-33.391-66.737-33.391c-27.252,0-51.492,13.129-66.737,33.391H50.087 C22.469,339.478,0,361.947,0,389.565c0,27.618,22.469,50.087,50.087,50.087H250.48c15.245,20.262,39.485,33.391,66.737,33.391 s51.492-13.129,66.737-33.391h77.959c27.618,0,50.087-22.469,50.087-50.087C512,361.947,489.531,339.478,461.913,339.478z M235.419,406.261H50.087c-9.206,0-16.696-7.49-16.696-16.696c0-9.206,7.49-16.696,16.696-16.696h185.332 c-1.1,5.396-1.68,10.979-1.68,16.696C233.739,395.282,234.319,400.865,235.419,406.261z M317.217,439.652 c-27.618,0-50.087-22.469-50.087-50.087c0-27.618,22.469-50.087,50.087-50.087s50.087,22.469,50.087,50.087 C367.304,417.183,344.835,439.652,317.217,439.652z M461.913,406.261h-62.897c1.1-5.396,1.68-10.979,1.68-16.696 c0-5.717-0.58-11.3-1.68-16.696h62.897c9.206,0,16.696,7.49,16.696,16.696C478.609,398.771,471.119,406.261,461.913,406.261z"/></symbol>
+  <symbol id="unlinked" viewBox="0 0 16 16"><path d="M6.6 4.4 7.9 3.1a2.9 2.9 0 0 1 4.1 4.1l-1.3 1.3"/><path d="M9.4 11.6 8.1 12.9a2.9 2.9 0 0 1-4.1-4.1l1.3-1.3"/><path d="M2.2 2.2l11.6 11.6"/></symbol>
   <symbol id="copy" viewBox="0 0 16 16"><rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1"/><path d="M10.8 5.2V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6.3a1 1 0 0 0 1 1h1.7"/></symbol>
 </svg>
 
@@ -156,21 +157,23 @@
              all of Details open. Nothing in it scrolls. It sits at the
              bottom of the card, on the footer rule; spare height goes above. -->
         <template x-if="health(c) && c.kind !== 'down'">
-          <div class="hwrap"><div class="hbox" :class="health(c)">
+          <div class="hwrap"><div class="hbox" :class="known(c) ? 'known' : health(c)">
             <div class="c-health">
-              <template x-if="health(c) === 'attention'"><span class="h-att">Attention</span></template>
-              <template x-if="health(c) === 'attention' && failed(c)"><span class="h-fail">Health <b>FAILED</b></span></template>
-              <template x-if="health(c) === 'maybe'"><span class="h-maybe">Maybe</span></template>
-              <template x-if="health(c) === 'ok'"><span class="h-ok">Health OK</span></template>
-              <template x-if="health(c) === 'unknown' && !replicaMissing(c)"><span class="h-unk"><span class="ghost-dot" aria-hidden="true"></span>Health not known</span></template>
+              <template x-if="known(c)"><span class="h-known" x-text="knownText(c)"></span></template>
+              <template x-if="!known(c) && health(c) === 'attention'"><span class="h-att">Attention</span></template>
+              <template x-if="!known(c) && health(c) === 'attention' && failed(c)"><span class="h-fail">Health <b>FAILED</b></span></template>
+              <template x-if="!known(c) && health(c) === 'maybe'"><span class="h-maybe">Maybe</span></template>
+              <template x-if="!known(c) && health(c) === 'ok'"><span class="h-ok">Health OK</span></template>
+              <template x-if="!known(c) && health(c) === 'unknown' && !replicaMissing(c)"><span class="h-unk"><span class="ghost-dot" aria-hidden="true"></span>Health not known</span></template>
               <template x-if="replicaMissing(c)"><span class="h-unk h-missing" x-text="missingText"></span></template>
               <template x-if="isOpen(c) && canTune(c)">
                 <button class="tune" type="button" :aria-pressed="thrEditing(c) ? 'true' : 'false'" :aria-busy="thrWaiting(c) ? 'true' : null" :style="thrWaiting(c) ? 'opacity: 0.5' : null" :aria-label="thrEditing(c) ? 'Stop editing thresholds' : 'Edit thresholds'" title="Thresholds" @mousedown.prevent="$el.blur()" @click="toggleThr(c)"><svg aria-hidden="true"><use href="#adjust"/></svg></button>
               </template>
               <template x-if="hasDetails(c)">
-                <button class="chev" :class="health(c)" type="button" :aria-expanded="isOpen(c) ? 'true' : 'false'" :aria-label="isOpen(c) ? 'Hide details' : 'Details'" title="Details" @mousedown.prevent="$el.blur()" @click="toggleOpen(c)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+                <button class="chev" :class="known(c) ? 'unknown' : health(c)" type="button" :aria-expanded="isOpen(c) ? 'true' : 'false'" :aria-label="isOpen(c) ? 'Hide details' : 'Details'" title="Details" @mousedown.prevent="$el.blur()" @click="toggleOpen(c)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
               </template>
             </div>
+            <template x-if="known(c)"><p class="h-asof" x-text="asOf(c.h)"></p></template>
             <template x-if="unsupportedNote(c) && !isOpen(c)"><p class="c-note">The agent can see this drive, but it gives no SMART health data to watch.</p></template>
             <template x-if="c.kind === 'pool' && vanished(c.it)"><p class="c-note">Not served to Home Assistant, which reports this pool as missing.</p></template>
             <template x-if="!isOpen(c) && problems(c).length">
@@ -377,7 +380,7 @@
 
         <div class="c-spacer"></div>
         <div class="c-foot">
-          <span class="seen" x-text="lastSeen(c)"></span>
+          <span class="seen" :class="{ late: late(c) }"><template x-if="late(c)"><svg class="late-g" aria-hidden="true"><use href="#unlinked"/></svg></template><span x-text="lastSeen(c)"></span></span>
           <span class="act-note" x-show="footNote(c)" x-text="footNote(c)"></span>
           <span class="icons">
             <template x-if="canSave(c)"><button class="icon" type="button" aria-label="Save as replica" title="Save as replica" :disabled="!!ui.busy['sv:' + c.id]" @click="saveReplica(c)"><svg aria-hidden="true"><use href="#replica-save"/></svg></button></template>

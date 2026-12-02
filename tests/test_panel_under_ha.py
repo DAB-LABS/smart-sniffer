@@ -753,3 +753,123 @@ def test_a_dev_build_of_the_apps_agent_is_haos(tmp_path, monkeypatch):
             assert (host["kind"], host["label"], host["fixed"]) == ("haos", "HAOS", True), host
         assert machines[NAS]["host"]["kind"] == "field"
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1], dev, lan])
+
+
+# ── v1.2: machines that stopped answering ─────────────────────────────────
+
+
+def test_stage_one_waits_three_polls_within_three_minutes_and_an_hour():
+    pd = H.panel_data
+    assert pd.stale_after(60) == 3 * 60 + 30
+    # A short poll: never sooner than three minutes.
+    assert pd.stale_after(5) == 180
+    assert pd.stale_after(10) == 180
+    # A very long poll: never later than an hour.
+    assert pd.stale_after(1200) == 3600
+    assert pd.stale_after(86400) == 3600
+    assert pd.STALE_LONG == 24 * 3600
+
+
+def test_each_machine_carries_its_timing_and_every_answer_the_server_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(H.panel_ws, "PUSH_DELAY", 0.01)
+    short = {**H.BOARD[2], "data": {**H.BOARD[2]["data"], "scan_interval": 10}}
+    long_ = {**H.BOARD[1], "data": {**H.BOARD[1]["data"], "scan_interval": 7200}}
+
+    async def body(hass, board, conn):
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        result = await H.call(hass, conn, "cards")
+        now = datetime.strptime(result["now"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        assert abs((datetime.now(UTC) - now).total_seconds()) < 5
+        hosts = {m["host"]["id"]: m["host"] for m in result["machines"]}
+        assert (hosts[MAC]["scan_interval"], hosts[MAC]["stale_after"]) == (10, 180)
+        assert (hosts[NAS]["scan_interval"], hosts[NAS]["stale_after"]) == (7200, 3600)
+        assert hosts[NAS]["stale_long"] == 86400
+        assert (await H.call(hass, conn, "machine", entry_id=NAS))["now"]
+        await H.call(hass, conn, "subscribe")
+        async_dispatcher_send(hass, H.panel_data.SIGNAL_PANEL_UPDATE, NAS)
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if conn.events:
+                break
+        event = next(e for e in conn.events if e["type"] == "machine")
+        assert event["now"] and event["machine"]["host"]["id"] == NAS
+    run(tmp_path, body, monkeypatch, specs=[long_, short])
+
+
+def test_a_failing_drive_poll_is_not_answering_while_the_health_check_answers(tmp_path, monkeypatch):
+    """Not answering is the drive poll: the agent's health check, polled
+    apart, answering does not hide it."""
+    async def body(hass, board, conn):
+        pd = H.panel_data.panel_data(hass)
+        answered = pd.read_at[NAS]
+        board.coordinator(NAS).last_update_success = False
+        assert hass.data["smart_sniffer"][NAS]["health_coordinator"].data["connected"] is True
+        data = _machines(await H.call(hass, conn, "cards"))[NAS]["data"]
+        assert data["status"] == "unreachable" and data["stale"] is True
+        assert data["last_answer"] == answered
+        assert data["agent"]["version"] == "0.8.5"
+    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
+
+
+def _hook(hass, board, entry_id):
+    package = _package_init()
+    entry = hass.config_entries.async_get_entry(entry_id)
+    entry.async_on_unload = lambda _unsub: None
+    package._panel_hooks(hass, entry, board.coordinator(entry_id),
+                         hass.data["smart_sniffer"][entry_id]["health_coordinator"])
+    return board.coordinator(entry_id)
+
+
+def test_every_answered_poll_keeps_the_view_with_no_page_ever_opened(tmp_path, monkeypatch):
+    """The view and its last answer are written from the poll, not from a
+    page: after a restart with the machine down (its entry in setup retry,
+    no coordinator) the page shows the last answer of the last run."""
+    from homeassistant.config_entries import ConfigEntryState  # noqa: PLC0415
+
+    seen = {}
+
+    async def first(hass, board, conn):
+        pd = H.panel_data.panel_data(hass)
+        pd.read_at.pop(NAS, None)
+        assert pd.views.get(NAS) is None
+        coord = _hook(hass, board, NAS)
+        assert pd.views.get(NAS)["last_answer"] == pd.read_at[NAS]
+        # A later poll that answered: the view moves on with it.
+        pd.read_at[NAS] = "2026-11-29T08:00:00Z"
+        pd._built.clear()
+        coord._listeners[0]()
+        assert pd.views.get(NAS)["last_answer"] == pd.read_at[NAS]
+        assert pd.views.get(NAS)["last_answer"] != "2026-11-29T08:00:00Z"
+        # A poll that failed keeps the last good one.
+        good = pd.views.get(NAS)
+        coord.last_update_success = False
+        coord._listeners[0]()
+        assert pd.views.get(NAS) is good
+        seen["at"] = good["last_answer"]
+        # No page was ever opened; Home Assistant writes the view at stop.
+
+    run(tmp_path, first, monkeypatch, specs=[H.BOARD[1]])
+
+    async def second(hass, board, conn):
+        hass.data["smart_sniffer"].pop(NAS)
+        H.panel_data.panel_data(hass).read_at.pop(NAS, None)
+        entry = hass.config_entries.async_get_entry(NAS)
+        object.__setattr__(entry, "state", ConfigEntryState.SETUP_RETRY)
+        machine = _machines(await H.call(hass, conn, "cards"))[NAS]
+        assert machine["data"]["status"] == "unreachable" and machine["data"]["stale"] is True
+        assert machine["data"]["last_answer"] == seen["at"]
+        assert len(machine["data"]["items"]) == 4
+        assert all(i["stale"] for i in machine["data"]["items"])
+        assert machine["host"]["entry_state"] == "setup_retry"
+        assert machine["host"]["stale_after"] == 210
+    run(tmp_path, second, monkeypatch, specs=[H.BOARD[1]])
+
+
+def test_the_kept_view_never_stops_a_poll(tmp_path, monkeypatch):
+    async def body(hass, board, conn):
+        coord = _hook(hass, board, NAS)
+        monkeypatch.setattr(H.panel_data, "fresh_response",
+                            lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+        coord._listeners[0]()  # logs, does not raise
+    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])

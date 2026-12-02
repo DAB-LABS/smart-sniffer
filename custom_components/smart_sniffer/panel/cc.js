@@ -322,6 +322,10 @@ function cc() {
     stopped: false,
     scanPolling: false,
     now: Date.now(),
+    // The server's clock less this browser's (v1.2), from the time each
+    // answer carries: every "ago" and the not-answering stages count on the
+    // server's clock, so a browser whose clock is off does not move them.
+    skew: 0,
     // Cards: the stored order and hidden ids, cards removed while their
     // source reads again, and the drag in progress.
     order: [],
@@ -510,8 +514,14 @@ function cc() {
       this.hostsErr = '';
       this.applyAll(r.data);
     },
+    // The server's time with an answer: the clock difference from it.
+    noteNow(t) {
+      const at = Date.parse(t);
+      if (at) this.skew = at - Date.now();
+    },
 
     applyAll(data) {
+      this.noteNow(data.now);
       this.applyInfo(data.info);
       this.applyState(data.state);
       const ha = { installed: true, reachable: true, lookup: 'registry', targets: {}, ha_removal: {} };
@@ -581,7 +591,10 @@ function cc() {
       const gen = this.subGen;
       Promise.resolve(BRIDGE.subscribe({ type: `${WS}subscribe` }, (ev) => {
         if (!ev || this.stopped || gen !== this.subGen) return;
-        if (ev.type === 'machine' && ev.machine) this.applyMachine(ev.machine);
+        if (ev.type === 'machine' && ev.machine) {
+          this.noteNow(ev.now);
+          this.applyMachine(ev.machine);
+        }
         else if (ev.type === 'machine_removed') this.dropMachine(ev.entry_id);
         else if (ev.type === 'state') this.applyState(ev.state);
         else if (ev.type === 'info') this.applyInfo(ev.info);
@@ -600,6 +613,7 @@ function cc() {
     async loadHost(id) {
       const r = await this.ws({ type: 'machine', entry_id: id });
       if (!r.ok || !r.data) return;
+      this.noteNow(r.data.now);
       if (r.data.machine) this.applyMachine(r.data.machine);
       else this.dropMachine(id);
     },
@@ -733,7 +747,7 @@ function cc() {
     ago(t) {
       const ms = typeof t === 'number' ? t : Date.parse(t);
       if (!ms) return '';
-      const s = Math.max(0, Math.round((this.now - ms) / 1000));
+      const s = Math.max(0, Math.round((this.now + this.skew - ms) / 1000));
       if (s < 60) return `${s} s ago`;
       if (s < 3600) return `${Math.floor(s / 60)} min ago`;
       if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
@@ -742,6 +756,25 @@ function cc() {
     },
     plural(n, one, many) {
       return `${n} ${n === 1 ? one : many}`;
+    },
+    // A past time as "Sun 15 Nov, 09:42", in this browser's time zone; the
+    // year too when it is not this year.
+    dateText(t) {
+      const ms = typeof t === 'number' ? t : Date.parse(t);
+      if (!ms) return '';
+      const d = new Date(ms);
+      const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+      const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+      const year = d.getFullYear() !== new Date(this.now + this.skew).getFullYear() ? ` ${d.getFullYear()}` : '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${day} ${d.getDate()} ${mon}${year}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    },
+    // How long, in words, for "Not answering for 15 days".
+    spanText(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 3600) return this.plural(Math.max(1, Math.floor(s / 60)), 'min', 'min');
+      if (s < 86400) return this.plural(Math.floor(s / 3600), 'h', 'h');
+      return this.plural(Math.floor(s / 86400), 'day', 'days');
     },
 
     // ── Header ──────────────────────────────────────────────────────
@@ -805,6 +838,7 @@ function cc() {
       return {
         machine: ['machine', 'down', 'loading'].includes(c.kind),
         stale: this.unanswered(c),
+        'stale-2': !!c.h && this.stage(c.h) === 2,
         'is-hidden': this.isHidden(c),
         'is-replica': this.isReplica(c),
         'drop-gap': !!(this.drag && this.drag.id === c.id),
@@ -1963,6 +1997,43 @@ function cc() {
     unanswered(c) {
       const d = c.h && this.hostData[c.h.id];
       return !!(d && ['unreachable', 'disabled'].includes(d.status));
+    },
+    // A machine that stopped answering (v1.2), counted on the server's
+    // clock from its last answer (the drive poll that last succeeded): 0
+    // while it answers or has missed only a poll or two ("not answering"
+    // already says so), 1 after about three missed polls (h.stale_after:
+    // amber, the not-answering icon), 2 after a day (readings faded, the
+    // health box says what it last knew). The page's one-second clock
+    // moves a machine on with no push from the server.
+    stage(h) {
+      const d = h && this.hostData[h.id];
+      if (!d || !['unreachable', 'disabled'].includes(d.status)) return 0;
+      const at = Date.parse(d.last_answer);
+      if (!at) return 0;
+      const gone = this.now + this.skew - at;
+      if (gone >= (h.stale_long || 86400) * 1000) return 2;
+      if (gone >= (h.stale_after || 180) * 1000) return 1;
+      return 0;
+    },
+    late(c) {
+      return !!c.h && this.stage(c.h) >= 1;
+    },
+    // Stage 2: the health box keeps the card's last verdict, in grey.
+    known(c) {
+      return !!c.h && this.stage(c.h) === 2 && !!this.health(c) && c.kind !== 'down';
+    },
+    knownText(c) {
+      const h = this.health(c);
+      return `Last known: ${{ ok: 'OK', attention: 'Attention', maybe: 'Maybe' }[h] || 'health not known'}`;
+    },
+    asOf(h) {
+      const d = h && this.hostData[h.id];
+      return d && d.last_answer ? `as of ${this.dateText(d.last_answer)}` : '';
+    },
+    offFor(h) {
+      const d = h && this.hostData[h.id];
+      const at = d && Date.parse(d.last_answer);
+      return at ? `Not answering for ${this.spanText(this.now + this.skew - at)}` : 'Not answering';
     },
     lastSeen(c) {
       let at = null;
