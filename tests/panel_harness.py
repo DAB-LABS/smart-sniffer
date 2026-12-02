@@ -158,6 +158,11 @@ class Board:
                 config_entry_id=entry.entry_id,
                 identifiers={(DOMAIN, f"{entry.entry_id}_zpool_{pool['name']}")},
                 name=f"ZFS pool {pool['name']}")
+        if agent.get("_filesystems"):
+            registry.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={(DOMAIN, f"{entry.entry_id}_filesystems")},
+                name=f"{data.get('agent_hostname')} Disk Usage")
         registry.async_get_or_create(config_entry_id=entry.entry_id,
                                      identifiers={(DOMAIN, f"{entry.entry_id}_agent")},
                                      name=spec["title"])

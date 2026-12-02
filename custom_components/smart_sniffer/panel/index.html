@@ -188,14 +188,17 @@
           <div class="c-stats"><dl class="st-row"><template x-for="v in stats(c)" :key="v.k"><div class="st-t"><dt class="st-k" x-text="v.k"></dt><dd class="st-v"><template x-if="!v.x"><span><span x-text="v.n"></span><i x-text="v.u"></i></span></template><template x-if="v.x"><span class="bign" role="button" tabindex="0" :title="v.x" :aria-label="v.k + ' ' + v.n + v.u + ', ' + v.x" @click="showExact($event, v.x)" @keydown.enter.prevent="showExact($event, v.x)" @keydown.space.prevent="showExact($event, v.x)"><span x-text="v.n"></span><i x-text="v.u"></i></span></template></dd></div></template></dl></div>
         </template>
 
-        <!-- Disk space: one bar per filesystem, up to three -->
+        <!-- Disk space: one bar per filesystem, up to three. On a drive or
+             pool card each row ends with the blue icon to the machine's
+             Disk Usage device (v1.2), where the filesystem's sensors are. -->
         <template x-if="spaces(c).length">
-          <div class="space">
+          <div class="space" :class="{ linked: c.kind !== 'filesystem' && !!diskUsageHref(c) }">
             <template x-for="f in spaceShown(c)" :key="f.id || f.mountpoint">
               <div class="sp-row" :class="spaceStep(f)" :data-pct="pct(f)">
                 <span class="sp-mount" x-text="f.mountpoint" :title="f.mountpoint"></span>
                 <span class="sp-bar" role="img" :aria-label="f.mountpoint + ', ' + (f.status === 'unavailable' ? 'not mounted' : pct(f) + '% used')"><i :style="'width:' + spaceFill(f) + '%'"><b x-text="spaceInside(f)"></b></i></span>
                 <span class="sp-text" x-text="spaceText(f)"></span>
+                <template x-if="c.kind !== 'filesystem' && diskUsageHref(c)"><a class="exit sp-exit" :href="diskUsageHref(c)" target="_top" :aria-label="'Open the sensors of ' + f.mountpoint + ' in Home Assistant'" title="Open in Home Assistant"><svg aria-hidden="true"><use href="#exit"/></svg></a></template>
               </div>
             </template>
             <template x-if="spaceMore(c)"><div class="sp-more" x-text="'and ' + spaceMore(c) + ' more'"></div></template>

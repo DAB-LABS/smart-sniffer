@@ -2538,6 +2538,39 @@ def test_a_card_moves_only_within_its_machine(page):
     assert not p.errors, p.errors
 
 
+# ── v1.2 round 3: filesystems open their Disk Usage device ──────────────
+
+
+def _disk_usage(p, entry_id):
+    cards = _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/cards"})["result"]
+    machine = next(m for m in cards["machines"] if m["host"]["id"] == entry_id)
+    return machine["ha"]["target"]["disk_usage"]
+
+
+def test_filesystem_cards_and_rows_open_the_disk_usage_device(page):
+    p = page()
+    want = f"/config/devices/device/{_disk_usage(p, NAS_ID)}"
+    fs = p.card("/srv/backup")
+    link = fs.locator(".c-tags a.exit")
+    assert link.get_attribute("href") == want
+    assert link.get_attribute("title") == "Open in Home Assistant"
+    # A drive or pool card's filesystem rows end with the same icon, each
+    # to its own machine's device.
+    rows = p.frame.locator("article.card .space.linked .sp-row")
+    assert rows.count() >= 1
+    for i in range(rows.count()):
+        pill = rows.nth(i).locator("xpath=ancestor::article").locator(".pill").inner_text().strip()
+        mine = {"NAS-01": NAS_ID, "HAOS": HAOS_ID, "STUDIO-MAC": MAC_ID}[pill]
+        assert rows.nth(i).locator("a.sp-exit").get_attribute("href") == \
+            f"/config/devices/device/{_disk_usage(p, mine)}"
+    # The filesystem card's own bar has none: its header has the icon.
+    assert fs.locator("a.sp-exit").count() == 0
+    link.click()
+    assert p.wait(lambda: want in p.page.evaluate("window.navigated"))
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= 1280
+    assert not p.errors, p.errors
+
+
 # ── v1.2 round 3: the toolbar, aligned headers, rename, ghost rows ──────
 
 
@@ -2811,6 +2844,38 @@ def test_a_silent_machine_header_has_its_agent_amber_and_the_sign_after_it(page,
     assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
     assert not p.errors, p.errors
     p.shot(f"r3c-silent-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_device_links_rest_in_a_quieter_blue(page, width):
+    """The device links (card icons and filesystem-row icons) rest in the
+    Home Assistant blue at 40% saturation, #4a8ead, at opacity 0.6; the
+    full blue #03a9f4 at full opacity under the pointer and on keyboard
+    focus."""
+    quiet, full = "rgb(74, 142, 173)", "rgb(3, 169, 244)"
+    p = page(width=width)
+    nas = p.card("NAS-01")
+    nas.wait_for()
+    links = [nas.locator(".c-tags a.exit").first,
+             p.frame.locator("article.card .space.linked a.sp-exit").first]
+    for link in links:
+        link.wait_for()
+
+        def look():
+            p.page.wait_for_timeout(250)
+            return link.evaluate("(e) => [getComputedStyle(e).color, getComputedStyle(e).opacity]")
+
+        p.page.mouse.move(1, 1)
+        assert look() == [quiet, "0.6"]
+        link.hover()
+        assert look() == [full, "1"]
+        p.page.mouse.move(1, 1)
+        link.focus()
+        p.page.keyboard.press("Shift+Tab")
+        p.page.keyboard.press("Tab")
+        assert link.evaluate("(e) => e === document.activeElement")
+        assert look() == [full, "1"]
+    assert not p.errors, p.errors
 
 
 # The middle of the capitals and digits of an element's text, from its

@@ -324,6 +324,9 @@ def ha_target(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "entry_url": f"{INTEGRATION_URL}#config_entry={entry_id}",
         "state": str(getattr(entry.state, "value", entry.state)),
         "devices": {}, "names": {}, "identifiers": {},
+        # v1.2: the machine's "<host> Disk Usage" device, which its filesystem
+        # cards (and the filesystem rows on its drive cards) open.
+        "disk_usage": None,
     }
     registry = dr.async_get(hass)
     prefix = f"{entry_id}_zpool_"
@@ -341,7 +344,9 @@ def ha_target(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             put(serial)
             target["identifiers"][serial] = drive_ident
         for ident in ours:
-            if ident.startswith(prefix):
+            if ident == f"{entry_id}_filesystems":
+                target["disk_usage"] = device.id
+            elif ident.startswith(prefix):
                 put(f"pool:{ident[len(prefix):]}")
             elif not ident.startswith(f"{entry_id}_"):
                 # A drive whose serial the agent does not give is known by

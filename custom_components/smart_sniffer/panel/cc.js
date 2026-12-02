@@ -2323,7 +2323,7 @@ function cc() {
       return c.h ? c.h.id : '';
     },
     glyph(c) {
-      if (!['drive', 'pool'].includes(c.kind)) return NONE;
+      if (!['drive', 'pool', 'filesystem'].includes(c.kind)) return NONE;
       const ha = this.ha;
       if (!ha || ha.reachable === false) return NONE;
       // Not installed: the grey icon still shows, and opens the install guide.
@@ -2331,12 +2331,26 @@ function cc() {
       if (ha.installed !== true) return NONE;
       const t = ha.targets && ha.targets[this.target(c)];
       if (!t) return { kind: 'grey', href: null };
+      // A filesystem card (v1.2) opens the machine's Disk Usage device, where
+      // its usage and free space sensors are.
+      if (c.kind === 'filesystem') return this.diskUsageGlyph(c.h);
       const key = this.haKey(c);
       const dev = key && t.devices && t.devices[key];
       if (dev) return { kind: 'blue', href: `/config/devices/device/${enc(dev)}` };
       // Every machine here is in Home Assistant; a card whose device is not
       // made yet (its first poll is still on the way) has no icon.
       return NONE;
+    },
+    // The machine's "<host> Disk Usage" device in Home Assistant (v1.2):
+    // the blue icon when it exists, nothing until its first poll makes it.
+    diskUsageGlyph(h) {
+      const ha = this.ha;
+      const t = h && ha && ha.installed === true && ha.targets && ha.targets[h.id];
+      const dev = t && t.disk_usage;
+      return dev ? { kind: 'blue', href: `/config/devices/device/${enc(dev)}` } : NONE;
+    },
+    diskUsageHref(c) {
+      return this.diskUsageGlyph(c.h).href || null;
     },
     // The confirm under a card's title: what Create makes, in the user's
     // words. The page lives inside Home Assistant, so it never says "add to

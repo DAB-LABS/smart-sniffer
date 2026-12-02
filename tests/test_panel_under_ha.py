@@ -77,6 +77,24 @@ def test_cards_has_every_machine_in_any_state(tmp_path, monkeypatch):
     run(tmp_path, body, monkeypatch)
 
 
+def test_filesystem_cards_open_the_disk_usage_device(tmp_path, monkeypatch):
+    """v1.2: the machine's "<host> Disk Usage" device is in its target, for
+    the filesystem cards' icon; not in the card devices (nothing removes it
+    with a card), and None for a machine without one."""
+    async def body(hass, board, conn):
+        machines = _machines(await H.call(hass, conn, "cards"))
+        target = machines[NAS]["ha"]["target"]
+        device = next(d for d in dr.async_entries_for_config_entry(dr.async_get(hass), NAS)
+                      if ("smart_sniffer", f"{NAS}_filesystems") in d.identifiers)
+        assert target["disk_usage"] == device.id
+        assert device.id not in target["devices"].values()
+        assert machines[PI]["ha"]["target"]["disk_usage"] is None
+        # A filesystem card's removal stays the page's own.
+        fs = _card(await H.call(hass, conn, "cards"), NAS, "/srv/backup")
+        assert fs not in machines[NAS]["ha"]["removal"]
+    run(tmp_path, body, monkeypatch)
+
+
 def test_no_answer_holds_a_password(tmp_path, monkeypatch):
     specs = [{**H.BOARD[1], "token": "s3cret-token-value"}]
 

@@ -19,6 +19,7 @@
   --dim: #8f8f8f;       /* muted type, lowest grey used for text */
   --edit-line: #9a9a9a; /* dashed hint under a name that can be renamed */
   --ha: #03a9f4;
+  --ha-quiet: #4a8ead; /* --ha at 40% saturation (hsl 199 40% 48%): device links at rest */
   --att: #cc6b63;
   --maybe: #cc9f52;
   --ok: #5da372;
@@ -171,6 +172,11 @@ p.sec-label { margin: 22px 0 10px; }
    grey outline when the integration is installed and the device is not in
    it yet (click opens the confirm under the title); absent otherwise. */
 .exit { display: inline-flex; color: var(--ha); text-decoration: none; line-height: 0; }
+/* The blue links to Home Assistant's device pages rest in a quieter blue
+   (v1.2), so a page of them does not look spotted; the full blue under
+   the pointer and on keyboard focus. */
+a.exit { color: var(--ha-quiet); opacity: 0.6; transition: color 0.15s ease, opacity 0.15s ease; }
+a.exit:hover, a.exit:focus-visible { color: var(--ha); opacity: 1; }
 .exit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .exit:focus-visible { outline-color: var(--ha); }
 button.exit { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
@@ -229,6 +235,8 @@ button.exit { background: none; border: 0; padding: 0; cursor: pointer; font: in
 .sp-row.s80 .sp-text, .sp-row.s90 .sp-text, .sp-row.s95 .sp-text { color: var(--grey); }
 .sp-row.na .sp-bar { border: 1px dashed var(--rule-2); background: transparent; }
 .sp-more { font-size: 0.7rem; color: var(--dim); padding-left: 76px; }
+.space.linked .sp-row { grid-template-columns: 68px minmax(0, 1fr) auto 12px; }
+.sp-exit svg { width: 12px; height: 12px; }
 
 /* The health box: one frame, sharp corners, around the health line and
    its chevron, in the state colour at 25% and no fill. Closed it holds the
