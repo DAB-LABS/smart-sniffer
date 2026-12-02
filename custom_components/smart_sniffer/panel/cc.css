@@ -674,11 +674,151 @@ a.btn.ax-raw { text-decoration: none; }
    title, pill and where line stay full so the card can be found; the
    health box neutral grey, "Last known" with the time of the last answer,
    its problem rows in grey (history, not live). */
-.seen.late { color: var(--maybe); display: inline-flex; align-items: center; gap: 6px; }
-.late-g { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.seen.late { color: var(--maybe); display: inline-flex; align-items: baseline; gap: 6px; }
+.late-g { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none;
+          /* On the text's baseline, then raised so its middle is the middle
+             of the capitals and digits beside it (about 0.36em high in
+             these fonts), on the first line when the text wraps. */
+          position: relative; top: calc(5.5px - 0.36em); }
 .card.stale-2 .c-stats, .card.stale-2 .c-vitals, .card.stale-2 .space { opacity: 0.6; }
 .hbox.known { border-color: rgb(143 143 143 / 0.35); }
 .h-known { color: var(--grey); white-space: nowrap; }
 .h-asof { margin: 1px 0 0; font-family: var(--mono); font-size: 0.7rem; color: var(--dim); }
 .hbox.known .pw-row .lb, .hbox.known .pw-row .pw-val { color: var(--grey); }
 .hbox.known .c-note { margin-top: 4px; }
+
+/* ── v1.2: the layout switch and By machine ─────────────────────────────
+   The label line: the label and count at the left; at the far right the
+   layout switch (two joined icon buttons, the chosen one pressed) and one
+   chevron, down to open every machine, up to fold them all once every one
+   is open. Its slot stays, empty, in All devices so the switch keeps its
+   place. By machine: one section per machine, a hairline above each; the
+   header's left side names the machine, its system, address and agent;
+   the right side its counts, the not-answering icon and one square per
+   card. No status words. */
+.mx-bar { display: flex; align-items: center; flex-wrap: nowrap; gap: 14px; margin: 22px 0 10px; min-height: 26px; min-width: 0; }
+.mx-bar .sec-label { margin: 0; }
+.mx-sum { font-size: 0.8rem; color: var(--dim); white-space: nowrap; }
+.mx-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; flex: none; }
+.seg { display: inline-flex; align-self: center; }
+.seg .btn { border-radius: 0; }
+.seg .btn:first-child { border-radius: 3px 0 0 3px; }
+.seg .btn:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
+.lay-btn { padding: 3px 6px; line-height: 0; }
+.lay-g { width: 13.5px; height: 13.5px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.fold-all { background: none; border: 1px solid transparent; border-radius: 3px; width: 28px; height: 24px; padding: 0; cursor: pointer;
+            color: var(--grey); display: inline-flex; align-items: center; justify-content: center; }
+.fold-all:hover { color: var(--paper); border-color: var(--rule-2); }
+.fold-all:focus-visible { outline: 2px solid var(--paper); outline-offset: 1px; }
+.fold-all svg { width: 12px; height: 7.2px; fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round;
+                transition: transform 0.18s ease; }
+.fold-all.up svg { transform: rotate(180deg); }
+.hosts { display: grid; gap: 0; min-width: 0; }
+.hosts > section { min-width: 0; }
+/* The machine list is one grid; every section and header row is a
+   subgrid of it, so each column takes the width of its widest entry and
+   lines up down the page: grip, chevron, name (with the warning sign
+   after it while the machine is not answering), meta and the shapes (a
+   fixed width, right-aligned, wrapping for a big machine). */
+.hosts.by-machine { grid-template-columns: 18px 24px auto minmax(0, 1fr) auto; }
+.by-machine > section { grid-column: 1 / -1; }
+.by-machine > .hg { display: grid; grid-template-columns: subgrid; border-top: 1px solid var(--rule); }
+.hh-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-width: 0; }
+.hh-grip { grid-column: 1; grid-row: 1; margin: 0 0 0 -4px; padding: 10px 4px; }
+.hh { all: unset; box-sizing: border-box; grid-column: 2 / -1; grid-row: 1; min-width: 0; cursor: pointer; display: grid;
+      grid-template-columns: subgrid; align-items: center; padding: 11px 0; position: relative; }
+.hh > * { grid-row: 1; }
+.hh:focus-visible { outline: 2px solid var(--paper); outline-offset: -2px; }
+.hh-chev { grid-column: 1; line-height: 0; color: var(--grey); text-align: center; }
+.hh-chev svg { width: 12px; height: 7.2px; fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.18s ease; }
+.hh[aria-expanded="false"] .hh-chev svg { transform: rotate(-90deg); }
+.hh-slot { grid-column: 2; width: 0; }
+.hh-meta { grid-column: 3; padding: 0 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-family: var(--mono); font-size: 0.72rem; color: var(--dim); min-width: 0; }
+/* Not answering (stage 1 and 2): the agent's version in the Maybe colour,
+   the warning sign right after it. Name, system and address keep their
+   colours. */
+.hh-off { display: inline-flex; color: var(--maybe); flex: none; margin-left: -6px; }
+.hh-off .late-g { width: 11px; height: 11px; }
+.hg.late .hh-meta .m-agent { color: var(--maybe); }
+/* The name, in its own cell over the fold button: a click on it renames
+   (dashed underline and a text cursor under the pointer); HAOS and the
+   Replicas keep their names, so a click there folds like the rest. */
+.hh-nm { grid-column: 3; grid-row: 1; position: relative; z-index: 1; justify-self: start; display: inline-flex; align-items: center;
+         gap: 6px; min-width: 0; max-width: 100%; pointer-events: none; }
+.hh-nm > .hh-ren, .hh-nm > .hh-name-box { pointer-events: auto; }
+.hh-name, .hh-name-box { padding: 2px 0 2px 4px; min-width: 0; max-width: 100%; }
+.hh-name { font-family: var(--mono); font-size: 0.86rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; color: var(--paper);
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 2px; text-underline-offset: 3px; }
+.hh-name.hh-fixed { pointer-events: none; }
+.hh-row:hover .hh-name { color: #fff; }
+.hh-ren:focus { outline: none; }
+.hh-ren:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+@media (hover: hover) {
+  .hh-ren:hover { cursor: text; text-decoration: underline dashed var(--edit-line); text-decoration-thickness: 1px; }
+}
+.hh-name-box { display: block; min-width: 190px; }
+.name-in.hh-name-in { font-family: var(--mono); font-size: 0.86rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.3; height: 1.3em;
+                      text-transform: uppercase; color: var(--paper); box-shadow: inset 0 -1px 0 var(--paper); }
+/* The shapes: a fixed column, eight shapes wide (five on a phone),
+   right-aligned, on two lines. Top: a square per drive and pool, filled
+   in its health (red, amber, green; grey for not known); a pool's square
+   has rounded corners. Bottom, only when the machine has filesystems: a
+   pie per filesystem, filled clockwise by the share used, in the card
+   bars' brightness steps (space is not health: never amber or red); an
+   empty grey ring for one not mounted or not read. Each line wraps for a
+   big machine, and every shape always shows. */
+.hh-shapes { grid-column: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+             width: 128px; padding-left: 8px; box-sizing: border-box; }
+.hh-ticks, .hh-pies { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; align-items: center; width: 100%; }
+.pie { --c: #555; display: inline-block; width: 11px; height: 11px; flex: none; box-sizing: border-box; border-radius: 50%;
+       border: 1px solid var(--c); background: conic-gradient(var(--c) calc(var(--p) * 1%), transparent 0); }
+.pie.s80 { --c: #a9a9a9; }
+.pie.s90 { --c: #c6c6c6; }
+.pie.s95 { --c: #e4e4e4; }
+.pie.na { border: 1.5px solid var(--rule-2); background: none; }
+.tk { display: inline-block; width: 11px; height: 11px; border: 1.5px solid transparent; flex: none; box-sizing: border-box; }
+.tk.ok { background: var(--ok); }
+.tk.maybe { background: var(--maybe); }
+.tk.attention { background: var(--att); }
+.tk.unknown { background: #6a6a6a; }
+.tk.pool { border-radius: 2.5px; }
+/* Not answering: every shape a hollow amber outline in its own shape;
+   at stage 2 (a day) faded as well. */
+.hg.late .tk, .hg.late .pie { background: none; border: 1.5px solid var(--maybe); }
+.hh-shapes.was .tk, .hh-shapes.was .pie { opacity: 0.55; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.by-machine .hg-body { grid-column: 1 / -1; padding: 2px 0 16px; min-width: 0; }
+.by-machine > .hg:nth-last-child(1 of .hg) { border-bottom: 1px solid var(--rule); }
+.plus-row { margin-top: 16px; }
+.hh-lifted { background: var(--panel); border: 1px solid var(--rule-2); opacity: 0.92; display: grid; }
+.hg.m-lift { opacity: 0.35; }
+@media (max-width: 760px) {
+  /* Phone: line 1 the grip, chevron, name (and its warning sign) and the
+     squares; line 2 the
+     system at the left and the counts at the right edge. The address and
+     the agent are left out of the header here (each card's where line has
+     the address). */
+  .hosts.by-machine { grid-template-columns: 16px 22px minmax(0, 1fr) auto; }
+  /* Rows: a flexible space, the name line, the meta line, a flexible
+     space. The fold button shares them (a subgrid), so the name (laid over
+     from the row around it) and the meta stay together, and a row made
+     tall by many shapes keeps that pair centred; a normal row is as it
+     was, the spaces empty. */
+  .hh-row { grid-template-rows: 1fr auto auto 1fr; row-gap: 0; }
+  .hh { grid-row: 1 / -1; grid-template-rows: subgrid; row-gap: 0; padding: 0; align-items: start; }
+  /* The grip and the chevron, one control group at the left, both
+     centred on the whole row. */
+  .hh-grip { grid-row: 1 / -1; align-self: center; }
+  .hh-chev { grid-column: 1; grid-row: 1 / -1; align-self: center; }
+  .hh-slot { display: none; }
+  /* Line 2: the meta under the name (wrapping there when long); the shapes
+     keep their own column at the right, so nothing runs into them. */
+  .hh-meta { grid-column: 2; grid-row: 3; padding: 0 8px 0 4px; margin: 0.2px 0 11px; }
+  .hh-meta .m-addr, .hh-meta .m-agent { display: none; }
+  /* A machine not answering keeps its agent's version here, in amber, so
+     the warning sign has its place after it. */
+  .hg.late .hh-meta .m-agent { display: inline; }
+  .hh-shapes { grid-column: 3; grid-row: 1 / -1; align-self: start; margin: 13px 0 11px; width: 90px; padding-left: 6px; justify-self: end; }
+  .hh-nm { grid-row: 2; align-self: end; margin-top: 9px; }
+  .hh-name-box { min-width: 0; width: 100%; }
+}

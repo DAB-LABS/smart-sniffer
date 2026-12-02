@@ -9,7 +9,7 @@ Reads: info, cards (everything the page draws), machine (one), subscribe
 (pushes: machine, machine_removed, state, info), agentic, card/file,
 thresholds/get, net/list, net/check, net/scan/get.
 
-Writes: card/hidden, cards/order, card/name (a drive or pool writes its
+Writes: card/hidden, cards/order, machines/order, card/name (a drive or pool writes its
 device's name_by_user; a filesystem card's name is kept in the panel
 Store), machine/name (a panel label), card/remove (the page only, or with
 its device deleted or disabled, or the machine's entry deleted),
@@ -349,6 +349,26 @@ async def ws_cards_order(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
 
     state = await panel_data(hass).state.async_change(change)
     return {"order": state["order"]}
+
+
+@_command({"type": "machines/order",
+           vol.Required("order"): vol.All([ENTRY_ID], vol.Length(max=500))})
+async def ws_machines_order(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """The order of the machine sections (By machine, v1.2), shared by every
+    admin like the card order. Entries the page did not send keep their
+    place after the ones it did."""
+    known = [e.entry_id for e in entries(hass)]
+    wanted = []
+    for entry_id in msg["order"]:
+        if entry_id in known and entry_id not in wanted:
+            wanted.append(entry_id)
+
+    def change(state: dict[str, Any]) -> None:
+        kept = [i for i in state["machine_order"] if i not in wanted and i in known]
+        state["machine_order"] = wanted + kept
+
+    state = await panel_data(hass).state.async_change(change)
+    return {"machine_order": state["machine_order"]}
 
 
 @_command({"type": "card/name", vol.Required("card_id"): CARD_ID,
@@ -764,7 +784,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 
 COMMANDS = (
     ws_info, ws_cards, ws_machine, ws_refresh, ws_agentic, ws_card_file, ws_thresholds_get,
-    ws_net_list, ws_net_check, ws_net_scan, ws_net_scan_get, ws_net_scan_cancel, ws_card_hidden, ws_cards_order, ws_card_name, ws_machine_name,
+    ws_net_list, ws_net_check, ws_net_scan, ws_net_scan_get, ws_net_scan_cancel, ws_card_hidden, ws_cards_order, ws_machines_order, ws_card_name, ws_machine_name,
     ws_card_remove, ws_thresholds_set, ws_thresholds_accept, ws_machine_password,
     ws_agent_add, ws_note_dismiss, ws_subscribe,
 )

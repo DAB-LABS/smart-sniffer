@@ -2210,3 +2210,947 @@ def test_a_long_poll_interval_waits_up_to_an_hour(page):
     assert "late" not in (nas.get_attribute("class") or "")
     _age(p, NAS_ID, 61 * 60)
     assert p.wait(lambda: "late" in (nas.get_attribute("class") or ""))
+
+
+# ── v1.2: All devices and By machine ────────────────────────────────────
+
+
+def _sections(p):
+    return p.frame.locator("section.hg")
+
+
+def _names(p):
+    return [t.strip() for t in p.frame.locator("section.hg .hh-name").all_inner_texts()]
+
+
+def _section(p, name):
+    return p.frame.locator("section.hg", has=p.frame.locator(".hh-name", has_text=re.compile(f"^{name}$")))
+
+
+def _pressed(p):
+    return p.frame.locator(".seg button[aria-pressed='true']").get_attribute("aria-label")
+
+
+def _stored(p):
+    return p.doc.evaluate("""() => { try { return [localStorage.getItem('smart_sniffer.v1.layout'),
+        localStorage.getItem('smart_sniffer.v1.folded')]; } catch (e) { return 'refused'; } }""")
+
+
+def _reload(p):
+    p.page.reload()
+    p.frame = p.page.frame_locator("smart-sniffer-panel iframe")
+    p.frame.locator("header .versions b").wait_for()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_two_machines_or_more_open_by_machine_every_section_folded(page, width):
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    assert _pressed(p) == "By machine"
+    assert p.frame.locator(".mx-bar .sec-label").inner_text().strip() == "MACHINES:"
+    assert p.frame.locator(".mx-sum").inner_text().strip() == "4 machines"
+    assert _names(p) == ["HAOS", "NAS-01", "STUDIO-MAC", "BACKUP-PI"]
+    assert _sections(p).count() == p.frame.locator("section.hg.folded").count() == 4
+    assert p.frame.locator("article.card").count() == 0
+    assert all(b == "false" for b in [p.frame.locator("section.hg button.hh").nth(i).get_attribute(
+        "aria-expanded") for i in range(4)])
+    # The ghost machine row stands for the + card, under the sections (v1.2 r3).
+    assert p.frame.locator("section.plus-row button.mrow-ghost").count() == 1
+    assert p.frame.locator("button.card.ghost").count() == 0
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"by-machine-folded-{width}")
+    # Open all, then each machine's cards under its own header.
+    p.frame.locator("button.fold-all[aria-label='Open all']").click()
+    assert p.frame.locator("section.hg.folded").count() == 0
+    nas = _section(p, "NAS-01")
+    assert nas.locator("article.card").count() >= 4
+    assert set(nas.locator("article.card .pill").all_inner_texts()) == {"NAS-01"}
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    p.shot(f"by-machine-open-{width}")
+    p.frame.locator("button.fold-all[aria-label='Fold all']").click()
+    assert p.frame.locator("section.hg.folded").count() == 4
+    assert not p.errors, p.errors
+
+
+def test_one_machine_and_the_replica_open_all_devices(page):
+    """The Replica is not a machine for the first-load rule; it is its own
+    section, labelled as the Replica, in By machine."""
+    p = page("solo_replica", storage={})
+    p.card("NAS-01").wait_for()
+    assert _pressed(p) == "All devices"
+    assert p.frame.locator(".mx-bar .sec-label").inner_text().strip() == "DRIVES:"
+    assert _sections(p).count() == 0
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    assert p.wait(lambda: _sections(p).count() == 2)
+    assert _names(p) == ["NAS-01", "REPLICAS"]
+    replica = _section(p, "REPLICAS")
+    assert "Test drives" in replica.locator(".hh-meta").inner_text()
+    # The Replica's card whose file is gone: a grey square.
+    assert replica.locator(".tk.unknown").count() >= 1
+    assert not p.errors, p.errors
+
+
+def test_the_choice_and_the_folds_are_remembered_in_this_browser(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    _section(p, "NAS-01").locator("button.hh").click()
+    assert _section(p, "NAS-01").locator("article.card").count() >= 4
+    layout, folded = _stored(p)
+    assert layout is None and json.loads(folded) == {NAS_ID: False}
+    _reload(p)
+    _sections(p).first.wait_for()
+    assert _pressed(p) == "By machine"
+    assert "folded" not in _section(p, "NAS-01").get_attribute("class")
+    assert "folded" in _section(p, "HAOS").get_attribute("class")
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    assert _stored(p)[0] == "all"
+    _reload(p)
+    p.card("NAS-01").wait_for()
+    assert _pressed(p) == "All devices" and _sections(p).count() == 0
+    # Never switched by the page itself: a machine going away does not.
+    assert not p.errors, p.errors
+
+
+def test_without_storage_the_page_uses_its_defaults(page):
+    p = page(no_storage=True)
+    _sections(p).first.wait_for()
+    assert _pressed(p) == "By machine"
+    _section(p, "NAS-01").locator("button.hh").click()
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    p.card("NAS-01").wait_for()
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    # Kept for this page load, in memory.
+    assert "folded" not in _section(p, "NAS-01").get_attribute("class")
+    _reload(p)
+    _sections(p).first.wait_for()
+    assert _pressed(p) == "By machine"
+    assert p.frame.locator("section.hg.folded").count() == 4
+    assert not p.errors, p.errors
+
+
+def test_the_first_load_rule_runs_once_and_skips_disabled_entries(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    # A disabled entry has no section; the page does not switch layout.
+    _post(p.base, "/fake/control", {"action": "disable", "entry_id": MAC_ID})
+    assert p.wait(lambda: "STUDIO-MAC" not in _names(p))
+    assert _pressed(p) == "By machine"
+    for entry in (PI_ID, HAOS_ID):
+        _post(p.base, "/fake/control", {"action": "disable", "entry_id": entry})
+    assert p.wait(lambda: _names(p) == ["NAS-01"])
+    assert _pressed(p) == "By machine"
+    # A new page load with one machine left that counts: All devices.
+    _reload(p)
+    p.card("NAS-01").wait_for()
+    assert _pressed(p) == "All devices"
+
+
+def test_headers_say_what_each_machine_holds_folded(page):
+    """Name, system, address and agent on the left; counts, the not
+    answering icon and a square per card on the right; a red machine reads
+    as red folded, in its squares and in its summary (counts only)."""
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    nas = _section(p, "NAS-01")
+    meta = nas.locator(".hh-meta").inner_text()
+    assert "Debian" in meta and "10.0.10.20:9099" in meta and "agent 0.8.5" in meta
+    # v1.2 r4: no counts text; they are the shapes' tooltip (and the summary).
+    assert nas.locator(".hh-count").count() == 0
+    count = nas.locator(".hh-shapes").get_attribute("title")
+    assert "drives" in count and "1 pool" in count and "filesystem" in count
+    squares = nas.locator(".tk")
+    assert nas.locator(".tk.attention").count() >= 1
+    assert nas.locator(".tk.pool").count() == 1 and nas.locator(".hh-pies .pie").count() >= 1
+    titles = [squares.nth(i).get_attribute("title") for i in range(squares.count())]
+    assert any(t.endswith(": Attention") for t in titles)
+    assert any("(ZFS pool)" in t for t in titles)
+    assert any("(filesystem): " in nas.locator(".pie").nth(i).get_attribute("title") and "% used" in
+               nas.locator(".pie").nth(i).get_attribute("title") for i in range(nas.locator(".pie").count()))
+    summary = nas.locator(".sr").inner_text()
+    assert summary.startswith("NAS-01: ") and "Attention" in summary
+    assert "not answering" not in summary and ":" not in summary[len("NAS-01: "):]
+    # The visible parts are hidden from a screen reader: nothing is read twice.
+    for part in (".hh-meta", ".hh-shapes"):
+        assert nas.locator(part).get_attribute("aria-hidden") == "true"
+    # The name is the rename button (v1.2 r3); a fixed name is hidden.
+    assert nas.locator(".hh-name").get_attribute("aria-label") == "NAS-01. Rename: Enter or F2"
+    assert _section(p, "HAOS").locator(".hh-name").get_attribute("aria-hidden") == "true"
+    # A square per drive and pool card on the page, a pie per filesystem
+    # (its own card or a bar on a drive or pool card).
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    p.card("NAS-01").wait_for()
+    cards = _cards_of(p, "NAS-01")
+    fs_cards = [c for c in cards.all() if c.locator(".c-where").inner_text().startswith("Filesystem")]
+    mounts = set()
+    for c in cards.all():
+        if c in fs_cards:
+            mounts.add(c.locator(".c-title").inner_text().strip())
+        else:
+            mounts.update(m.strip() for m in c.locator(".sp-mount").all_inner_texts())
+    squares_want = cards.count() - len(fs_cards)
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    assert _section(p, "NAS-01").locator(".tk").count() == squares_want
+    assert _section(p, "NAS-01").locator(".pie").count() == len(mounts)
+    # HAOS: no address; the App's agent.
+    assert ":9099" not in _section(p, "HAOS").locator(".hh-meta").inner_text()
+    # BACKUP-PI wants its password: one grey square, nothing read.
+    pi = _section(p, "BACKUP-PI")
+    assert pi.locator(".tk").count() == 1 and pi.locator(".tk.unknown").count() == 1
+    assert pi.locator(".sr").inner_text() == "BACKUP-PI: nothing read yet"
+    # STUDIO-MAC, 3 h without an answer: stage 1, the icon; squares as they were.
+    mac = _section(p, "STUDIO-MAC")
+    assert mac.locator(".hh-off").get_attribute("title") == "Not answering for 3 h"
+    assert "was" not in mac.locator(".hh-shapes").get_attribute("class")
+    assert mac.locator(".sr").inner_text().endswith("; not answering for 3 h")
+    # A day: the squares dim to their last-known colours.
+    # (A minute over: the page's clock ticks once a second.)
+    _age(p, MAC_ID, 15 * 86400 + 60)
+    assert p.wait(lambda: "was" in mac.locator(".hh-shapes").get_attribute("class"))
+    assert mac.locator(".hh-off").get_attribute("title") == "Not answering for 15 days"
+    assert "last known" in mac.locator(".tk").first.get_attribute("title")
+    assert mac.locator(".sr").inner_text().endswith("; not answering for 15 days")
+    opacity = mac.locator(".tk").first.evaluate("(e) => getComputedStyle(e).opacity")
+    assert opacity == "0.55"
+    assert not p.errors, p.errors
+    p.shot("by-machine-headers")
+
+
+def test_a_hidden_card_has_no_square(page):
+    p = page(storage={"smart_sniffer.v1.layout": "all"})
+    fs = p.card("/srv/backup")
+    fs.locator("button[aria-label='Hide this card']").click()
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    nas = _section(p, "NAS-01")
+    nas.wait_for()
+    before = nas.locator(".tk, .pie").count()
+    p.frame.locator("button.eye-btn").click()
+    assert p.wait(lambda: nas.locator(".tk, .pie").count() == before + 1)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_thirty_squares_wrap_without_sideways_scroll(page, width):
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    _post(p.base, "/fake/control", {"action": "clone", "entry_id": NAS_ID, "count": 30})
+    nas = _section(p, "NAS-01")
+    assert p.wait(lambda: nas.locator(".tk").count() >= 34)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    box = nas.locator(".hh-ticks").bounding_box()
+    assert box["x"] + box["width"] <= width
+    name = nas.locator(".hh-name").bounding_box()
+    assert name["width"] > 30
+    # They wrap onto more lines rather than off the side.
+    assert box["height"] > 20
+    assert not p.errors, p.errors
+    p.shot(f"by-machine-30-squares-{width}")
+
+
+def _machine_order(p):
+    return _state(p.base)["state"]["machine_order"]
+
+
+def test_machines_follow_the_card_order_until_one_is_moved(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    assert _names(p)[:2] == ["HAOS", "NAS-01"]
+    # The card order moves STUDIO-MAC's card first: its section follows.
+    order = _state(p.base)["state"]["order"]
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    first = p.card("STUDIO-MAC")
+    cid = first.get_attribute("data-card")
+    _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/cards/order", "order": [cid] + order})
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    assert p.wait(lambda: _names(p)[0] == "STUDIO-MAC")
+    assert _machine_order(p) == []
+
+
+def test_machines_move_by_drag_and_by_keys_and_stay_moved(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    assert _names(p) == ["HAOS", "NAS-01", "STUDIO-MAC", "BACKUP-PI"]
+    grip = _section(p, "BACKUP-PI").locator(".hh-grip")
+    target = _section(p, "HAOS").locator(".hh-row").bounding_box()
+    g = grip.bounding_box()
+    p.page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
+    p.page.mouse.down()
+    for step in range(1, 11):
+        y = g["y"] + (target["y"] + 4 - g["y"]) * step / 10
+        p.page.mouse.move(g["x"] + 5, y)
+        p.page.wait_for_timeout(30)
+    p.page.mouse.up()
+    assert p.wait(lambda: _names(p)[0] == "BACKUP-PI")
+    assert p.wait(lambda: _machine_order(p)[:1] == [PI_ID])
+    # Arrow keys: NAS-01 down one place.
+    nas_grip = _section(p, "NAS-01").locator(".hh-grip")
+    before = _names(p)
+    nas_grip.focus()
+    p.page.keyboard.press("ArrowDown")
+    i = before.index("NAS-01")
+    expected = before[:i] + [before[i + 1], "NAS-01"] + before[i + 2:]
+    assert p.wait(lambda: _names(p) == expected)
+    assert p.wait(lambda: len(_machine_order(p)) == 4)
+    # The grip keeps the focus.
+    assert p.doc.evaluate("document.activeElement.classList.contains('hh-grip')")
+    # Kept by the integration: a new page load (or another browser) has it.
+    _reload(p)
+    _sections(p).first.wait_for()
+    assert _names(p) == expected
+    assert not p.errors, p.errors
+
+
+def test_a_card_moves_only_within_its_machine(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    p.frame.locator("button.fold-all[aria-label='Open all']").click()
+    nas = _section(p, "NAS-01")
+    cards = nas.locator("article.card")
+    ids = [cards.nth(i).get_attribute("data-card") for i in range(cards.count())]
+    # The last NAS-01 card, one place on: nowhere to go in its section.
+    last = nas.locator(f"article.card[data-card='{ids[-1]}'] .grip")
+    last.focus()
+    p.page.keyboard.press("ArrowRight")
+    p.page.wait_for_timeout(300)
+    assert [cards.nth(i).get_attribute("data-card") for i in range(cards.count())] == ids
+    # The first NAS-01 card, one place back: nowhere either (HAOS's cards
+    # are before it in the card order, in another section).
+    nas.locator(f"article.card[data-card='{ids[0]}'] .grip").focus()
+    p.page.keyboard.press("ArrowLeft")
+    p.page.wait_for_timeout(300)
+    assert [cards.nth(i).get_attribute("data-card") for i in range(cards.count())] == ids
+    # Within it, it moves.
+    nas.locator(f"article.card[data-card='{ids[1]}'] .grip").focus()
+    p.page.keyboard.press("ArrowLeft")
+    want = [ids[1], ids[0]] + ids[2:]
+    assert p.wait(lambda: [cards.nth(i).get_attribute("data-card") for i in range(cards.count())] == want)
+    # A mouse drag over another machine's card does nothing.
+    haos_card = _section(p, "HAOS").locator("article.card").first.bounding_box()
+    g = nas.locator(f"article.card[data-card='{ids[2]}'] .grip").bounding_box()
+    p.page.mouse.move(g["x"] + 3, g["y"] + 3)
+    p.page.mouse.down()
+    for step in range(1, 11):
+        p.page.mouse.move(g["x"] + (haos_card["x"] + 20 - g["x"]) * step / 10,
+                          g["y"] + (haos_card["y"] + 20 - g["y"]) * step / 10)
+        p.page.wait_for_timeout(30)
+    p.page.mouse.up()
+    p.page.wait_for_timeout(300)
+    assert [cards.nth(i).get_attribute("data-card") for i in range(cards.count())] == want
+    assert not p.errors, p.errors
+
+
+# ── v1.2 round 3: the toolbar, aligned headers, rename, ghost rows ──────
+
+
+def _fold_btn(p):
+    return p.frame.locator(".mx-bar button.fold-all")
+
+
+def _open_count(p):
+    return _sections(p).count() - p.frame.locator("section.hg.folded").count()
+
+
+def _box(loc):
+    return loc.bounding_box()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_toolbar_icon_switch_and_one_chevron(page, width):
+    """MACHINES: and the count at the left; hard right two joined icon
+    buttons, and left of them one chevron. Down while any machine is folded
+    (a click opens all), up once every one is open (a click folds all); its
+    label says the action. In All devices there is no chevron and the
+    switch stays where it was. No Open all / Fold all buttons."""
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    bar = p.frame.locator(".mx-bar")
+    assert bar.locator(".mx-tools").count() == 0
+    assert bar.locator("button", has_text=re.compile("Open all|Fold all")).count() == 0
+    grid_btn = bar.locator(".seg button[aria-label='All devices']")
+    group_btn = bar.locator(".seg button[aria-label='By machine']")
+    assert grid_btn.get_attribute("title") == "All devices" and group_btn.get_attribute("title") == "By machine"
+    assert grid_btn.locator("use").get_attribute("href") == "#lay-grid"
+    assert group_btn.locator("use").get_attribute("href") == "#lay-groups"
+    assert group_btn.get_attribute("aria-pressed") == "true" and grid_btn.get_attribute("aria-pressed") == "false"
+    # The chosen one is white.
+    bg = group_btn.evaluate("(e) => getComputedStyle(e).backgroundColor")
+    assert bg != grid_btn.evaluate("(e) => getComputedStyle(e).backgroundColor")
+    assert bg in ("rgb(255, 255, 255)", "rgb(240, 240, 240)") or bg.startswith("rgb(2")
+    # One line; the switch hard right, the chevron left of it.
+    assert _box(bar)["height"] < 40
+    chev = _fold_btn(p)
+    assert abs((_box(group_btn)["x"] + _box(group_btn)["width"]) - (_box(bar)["x"] + _box(bar)["width"])) < 2
+    assert _box(chev)["x"] + _box(chev)["width"] <= _box(grid_btn)["x"]
+    # The icons, about a tenth smaller than the first round (15 px).
+    assert round(_box(group_btn.locator("svg"))["width"], 1) == 13.5
+    assert _box(p.frame.locator(".mx-bar .sec-label"))["x"] < _box(p.frame.locator(".mx-sum"))["x"]
+
+    def rotated():
+        return chev.locator("svg").evaluate("(e) => getComputedStyle(e).transform")
+
+    # All folded: down, Open all.
+    assert chev.get_attribute("aria-label") == chev.get_attribute("title") == "Open all"
+    assert rotated() == "none"
+    chev.click()
+    assert p.wait(lambda: _open_count(p) == 4)
+    # Every one open: up, Fold all.
+    assert p.wait(lambda: chev.get_attribute("aria-label") == "Fold all")
+    assert chev.get_attribute("title") == "Fold all"
+    p.page.wait_for_timeout(300)
+    assert rotated() != "none"
+    # One folded by its header: not every one is open, so down again ...
+    _section(p, "NAS-01").locator("button.hh").click()
+    assert p.wait(lambda: chev.get_attribute("aria-label") == "Open all")
+    # ... and a click opens them all, it does not fold.
+    chev.click()
+    assert p.wait(lambda: _open_count(p) == 4)
+    chev.click()
+    assert p.wait(lambda: _open_count(p) == 0)
+    assert chev.get_attribute("aria-label") == "Open all"
+    # All devices: the chevron's slot stays, empty; the switch does not move.
+    x_by_machine = _box(group_btn)["x"]
+    grid_btn.click()
+    p.card("NAS-01").wait_for()
+    assert _fold_btn(p).count() == 0
+    assert abs(_box(group_btn)["x"] - x_by_machine) < 1
+    assert grid_btn.get_attribute("aria-pressed") == "true"
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r3-toolbar-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_header_columns_line_up_down_the_page(page, width):
+    """One grid for the list: names, meta, counts, the icon and the squares
+    line up on every row, with 1, 3, 5 and 14 squares; a big machine's
+    squares wrap in their column and every one shows (no +N)."""
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    _post(p.base, "/fake/control", {"action": "clone", "entry_id": NAS_ID, "count": 9})
+    nas = _section(p, "NAS-01")
+    assert p.wait(lambda: nas.locator(".tk").count() == 13)
+    counts = sorted(_sections(p).nth(i).locator(".tk").count() for i in range(4))
+    assert counts == [1, 1, 3, 13]
+    rows = [_sections(p).nth(i) for i in range(4)]
+
+    def edges(sel, side):
+        out = []
+        for r in rows:
+            b = _box(r.locator(sel))
+            out.append(round(b["x"] + (b["width"] if side == "right" else 0), 1))
+        return out
+
+    # Shapes: one fixed column, right-aligned with the toolbar's switch.
+    ticks_r, ticks_l = edges(".hh-shapes", "right"), edges(".hh-shapes", "left")
+    assert len(set(ticks_r)) == 1 and len(set(ticks_l)) == 1
+    switch = _box(p.frame.locator(".mx-bar .seg"))
+    assert abs(ticks_r[0] - (switch["x"] + switch["width"])) < 2
+    # The counts' right edge and the names line up; no icon column.
+    assert p.frame.locator(".hh-offc").count() == 0
+    assert len(set(edges(".hh-name", "left"))) == 1
+    assert p.frame.locator(".hh-count").count() == 0
+    if width == 1280:
+        assert len(set(edges(".hh-meta", "left"))) == 1
+    else:
+        # A phone: counts at the right edge of line 2, the meta the system
+        # only (and the agent's version for a machine not answering).
+        for r in rows:
+            assert ":9099" not in r.locator(".hh-meta").inner_text()
+            late = "late" in r.get_attribute("class")
+            assert ("agent " in r.locator(".hh-meta").inner_text()) is late
+    # The silent machine's squares are where the others are.
+    mac = _section(p, "STUDIO-MAC")
+    assert mac.locator(".hh-off").count() == 1
+    # Every square of the big machine shows, inside its column, on more lines.
+    box = _box(nas.locator(".hh-ticks"))
+    assert box["height"] > 20 or width == 1280
+    for i in range(13):
+        b = _box(nas.locator(".tk").nth(i))
+        assert b["x"] >= box["x"] - 0.5 and b["x"] + b["width"] <= box["x"] + box["width"] + 0.5
+    assert "+" not in nas.locator(".hh-ticks").inner_text()
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r3-columns-{width}")
+
+
+def test_rename_a_machine_from_its_header(page):
+    """The card title's pattern on the header's name: click, Enter or F2;
+    Enter saves, Esc cancels, empty restores. It does not fold or open the
+    section, and the rest of the row still does. Kept as the machine's
+    panel name, which its cards' pills show. HAOS keeps its name."""
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    nas = _section(p, "NAS-01")
+    name = nas.locator(".hh-name")
+    assert name.get_attribute("title") == "Rename"
+    assert name.evaluate("(e) => getComputedStyle(e).cursor") in ("text", "auto")
+    name.click()
+    field = p.frame.locator("section[data-machine='%s'] input.hh-name-in" % NAS_ID)
+    field.wait_for()
+    assert field.evaluate("(e) => document.activeElement === e")
+    assert "folded" in (p.frame.locator(f"section[data-machine='{NAS_ID}']").get_attribute("class") or "")
+    field.fill("Basement")
+    field.press("Enter")
+    sec = p.frame.locator(f"section[data-machine='{NAS_ID}']")
+    assert p.wait(lambda: sec.locator(".hh-name").inner_text().strip() == "BASEMENT")
+    assert p.wait(lambda: _state(p.base)["state"]["machine_names"] == {NAS_ID: "Basement"})
+    assert "folded" in sec.get_attribute("class")
+    # Esc cancels, from the keyboard (F2), and the focus goes back to the name.
+    sec.locator(".hh-name").focus()
+    p.page.keyboard.press("F2")
+    field.wait_for()
+    field.fill("Attic")
+    field.press("Escape")
+    assert p.wait(lambda: sec.locator(".hh-name").inner_text().strip() == "BASEMENT")
+    assert p.wait(lambda: p.doc.evaluate("document.activeElement.classList.contains('hh-name')"))
+    # Enter opens it too; empty restores the original.
+    p.page.keyboard.press("Enter")
+    field.wait_for()
+    field.fill("")
+    field.press("Enter")
+    assert p.wait(lambda: sec.locator(".hh-name").inner_text().strip() == "NAS-01")
+    assert p.wait(lambda: _state(p.base)["state"]["machine_names"] == {})
+    # The rest of the row folds and opens; the grip moves, it does not rename.
+    sec.locator(".hh-meta").click()
+    assert p.wait(lambda: "folded" not in sec.get_attribute("class"))
+    assert sec.locator("input.hh-name-in").count() == 0
+    sec.locator(".hh-shapes").click()
+    assert p.wait(lambda: "folded" in sec.get_attribute("class"))
+    # Renamed here, the cards' pills follow.
+    sec.locator(".hh-name").click()
+    field.fill("Basement")
+    field.press("Enter")
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    assert p.wait(lambda: p.frame.locator("article.card .pill", has_text="BASEMENT").count() >= 4)
+    p.frame.locator(".seg button[aria-label='By machine']").click()
+    # HAOS: a fixed name; a click on it folds and opens like the rest of the row.
+    haos = _section(p, "HAOS")
+    assert haos.locator(".hh-name.hh-fixed").count() == 1
+    assert haos.locator(".hh-name").get_attribute("tabindex") is None
+    haos.locator(".hh-name").click(force=True)  # the point under the name: the button below it
+    assert p.wait(lambda: "folded" not in haos.get_attribute("class"))
+    assert haos.locator("input").count() == 0
+    assert not p.errors, p.errors
+
+
+def _rgb(loc):
+    return loc.evaluate("(e) => getComputedStyle(e).color")
+
+
+def test_not_answering_glyph_in_header_and_footer(page):
+    """The not-answering sign (v1.2 r3, second look): a plain warning
+    triangle with an exclamation mark, drawn here, the same symbol in the
+    header (14 px, right after the agent's version) and the card footer
+    (both 11 px)."""
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    sym = p.frame.locator("symbol#warn")
+    assert sym.count() == 1
+    assert p.frame.locator("symbol#offline, symbol#unlinked").count() == 0
+    assert sym.locator("path").count() == 2 and sym.locator("rect").count() == 0
+    mac = _section(p, "STUDIO-MAC")
+    head = mac.locator(".hh-meta .hh-off svg.late-g")
+    assert head.locator("use").get_attribute("href") == "#warn"
+    hb = _box(head)
+    assert round(hb["width"]) == round(hb["height"]) == 11
+    mac.locator("button.hh").click()
+    foot = mac.locator("article.card .c-foot .seen.late svg.late-g").first
+    foot.wait_for()
+    assert foot.locator("use").get_attribute("href") == "#warn"
+    fb = _box(foot)
+    assert round(fb["width"]) == round(fb["height"]) == 11
+    assert _rgb(foot) == _rgb(mac.locator(".hh-off"))
+    assert p.frame.locator("use[href='#offline'], use[href='#unlinked']").count() == 0
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_silent_machine_header_has_its_agent_amber_and_the_sign_after_it(page, width):
+    """Stage 1 and stage 2: only the agent's version turns amber, the sign
+    right after it; the name, system and address keep their colours; the
+    squares stay in their column (dimmed at stage 2); the summary still
+    says it. On a phone the agent's version shows for such a machine."""
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    mac, nas = _section(p, "STUDIO-MAC"), _section(p, "NAS-01")
+    amber = _rgb(mac.locator(".hh-off"))
+    assert nas.locator(".hh-off").count() == 0 and "late" not in nas.get_attribute("class")
+    assert mac.locator(".hh-nm .hh-off").count() == 0
+
+    def check(stage):
+        assert "late" in mac.get_attribute("class")
+        assert _rgb(mac.locator(".hh-name")) == _rgb(nas.locator(".hh-name")) != amber
+        assert _rgb(mac.locator(".hh-meta .m-sys")) == _rgb(nas.locator(".hh-meta .m-sys")) != amber
+        if width == 1280:
+            assert _rgb(mac.locator(".hh-meta .m-addr")) == _rgb(nas.locator(".hh-meta .m-addr")) != amber
+        agent = mac.locator(".hh-meta .m-agent")
+        assert agent.is_visible() and agent.inner_text().startswith("agent ")
+        assert _rgb(agent) == amber
+        a, sign = _box(agent), _box(mac.locator(".hh-off"))
+        gap = sign["x"] - (a["x"] + a["width"])
+        assert 0 <= gap <= 10, gap
+        assert abs((sign["y"] + sign["height"] / 2) - (a["y"] + a["height"] / 2)) < 4
+        t_mac, t_nas = _box(mac.locator(".hh-shapes")), _box(nas.locator(".hh-shapes"))
+        assert abs((t_mac["x"] + t_mac["width"]) - (t_nas["x"] + t_nas["width"])) < 1
+        assert abs(t_mac["x"] - t_nas["x"]) < 1
+        assert "not answering" in mac.locator(".sr").inner_text()
+        assert ("was" in mac.locator(".hh-shapes").get_attribute("class")) is (stage == 2)
+
+    check(1)
+    if width == 390:
+        # An answering machine's phone header shows the system only.
+        assert not nas.locator(".hh-meta .m-agent").is_visible()
+    _age(p, MAC_ID, 2 * 86400)
+    assert p.wait(lambda: "was" in mac.locator(".hh-shapes").get_attribute("class"))
+    check(2)
+    # A click on the sign folds and opens, like the rest of the row.
+    mac.locator(".hh-off").click()
+    assert p.wait(lambda: "folded" not in mac.get_attribute("class"))
+    # The cards' footers keep the amber line with the sign.
+    foot = mac.locator("article.card .c-foot .seen.late").first
+    assert _rgb(foot) == amber and foot.locator("use").get_attribute("href") == "#warn"
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r3c-silent-{width}")
+
+
+# The middle of the capitals and digits of an element's text, from its
+# font's own measures: the text's content box starts the font's ascent
+# above the baseline; a capital rises its own height above it.
+_CAP_MIDDLE = """(el) => {
+  const node = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const top = range.getClientRects()[0].top;
+  const cs = getComputedStyle(el);
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+  const m = ctx.measureText('H0');
+  return top + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent / 2;
+}"""
+
+
+def _mid_y(loc):
+    # In the frame's own coordinates, as _CAP_MIDDLE measures.
+    return loc.evaluate("(e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; }")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_warning_sign_is_centred_on_its_text(page, width):
+    """11 px, its middle on the middle of the capitals and digits beside it:
+    after the agent's version in the header, before the footer's line."""
+    p = page(width=width, storage={})
+    _sections(p).first.wait_for()
+    mac = _section(p, "STUDIO-MAC")
+    agent = mac.locator(".hh-meta .m-agent")
+    sign = mac.locator(".hh-off svg")
+    p.shot(f"r3d-sign-{width}")
+    d1 = _mid_y(sign) - agent.evaluate(_CAP_MIDDLE)
+    mac.locator("button.hh").click()
+    line = mac.locator(".c-foot .seen.late").first
+    line.wait_for()
+    text = line.locator("span").first
+    d2 = _mid_y(line.locator("svg")) - text.evaluate(_CAP_MIDDLE)
+    assert abs(d1) <= 0.75 and abs(d2) <= 0.75, (d1, d2)
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize(("width", "touch"), [(390, False), (375, True)])
+def test_a_long_system_name_never_runs_into_the_counts_on_a_phone(page, width, touch):
+    """Phone header, line 2: the meta under the name wraps there; the
+    counts stay under the squares; the two never overlap, a silent
+    machine's amber agent version and sign included."""
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    p.doc.evaluate("""() => { const st = Alpine.$data(document.querySelector('[x-data]'));
+        Object.values(st.hostData).forEach((d) => { if (d && d.agent) d.agent.os_name = 'Debian GNU/Linux 12 (bookworm)'; }); }""")
+    p.page.wait_for_timeout(300)
+    rows = _sections(p)
+    for i in range(rows.count()):
+        r = rows.nth(i)
+        meta, count = _box(r.locator(".hh-meta")), _box(r.locator(".hh-shapes"))
+        assert meta["x"] + meta["width"] <= count["x"] + 0.5, (i, meta, count)
+        for part in (".m-sys", ".m-agent", ".hh-off"):
+            loc = r.locator(part)
+            if loc.count() and loc.is_visible():
+                b = _box(loc)
+                assert b["x"] + b["width"] <= count["x"] + 0.5, (i, part)
+    mac = _section(p, "STUDIO-MAC")
+    assert "Debian GNU/Linux 12 (bookworm)" in mac.locator(".hh-meta").inner_text()
+    assert mac.locator(".hh-meta .m-agent").is_visible()
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r3d-long-system-{width}")
+
+
+# ── v1.2 round 4: the header's two lines of shapes ──────────────────────
+
+_SET_FS = """([id, list, items]) => {
+  const st = Alpine.$data(document.querySelector('[x-data]'));
+  const d = st.hostData[id];
+  const base = (d.filesystem_cards || [])[0] || null;
+  const cards = list.map((x, i) => {
+    const f = Object.assign({}, base ? base.filesystem : {}, { id: 'fs-t' + i, mountpoint: '/t' + i,
+      status: x === null ? 'unavailable' : 'ok', use_percent: x });
+    return { card_id: id + '|fs:fs-t' + i, filesystem: f };
+  });
+  // Only these filesystems: none left merged on the drive and pool cards.
+  const next = Object.assign({}, d, { filesystem_cards: cards,
+    items: (items !== undefined ? items : d.items || []).map((i) => Object.assign({}, i, { filesystems: [] })) });
+  st.hostData = Object.assign({}, st.hostData, { [id]: next });
+}"""
+
+
+def _set_fs(p, entry_id, percents, items=None):
+    args = [entry_id, percents] + ([items] if items is not None else [])
+    p.doc.evaluate(_SET_FS, args)
+    p.page.wait_for_timeout(250)
+
+
+def _bg(loc):
+    return loc.evaluate("(e) => [getComputedStyle(e).backgroundImage, getComputedStyle(e).borderTopColor, "
+                        "getComputedStyle(e).borderTopStyle]")
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])
+def test_header_shapes_two_lines_squares_then_pies(page, width, touch):
+    """No counts text. Top line: a square per drive and pool (pools rounded).
+    Bottom line: a pie per filesystem, filled by the share used in the card
+    bars' brightness steps (40% dark grey, 85% s80, 97% s95), an empty grey
+    ring for one not mounted. No bottom line without filesystems; only pies
+    when a machine has only filesystems. Nothing overlaps on a phone."""
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    _set_fs(p, NAS_ID, [40, 85, 97, None])
+    nas, haos = _section(p, "NAS-01"), _section(p, "HAOS")
+    assert p.frame.locator(".hh-count").count() == 0
+    assert "drives" not in nas.locator("button.hh").inner_text().replace(nas.locator(".sr").inner_text(), "")
+    # Top line: drives and the pool.
+    top = nas.locator(".hh-ticks .tk")
+    assert top.count() == 4 and nas.locator(".hh-ticks .tk.pool").count() == 1
+    assert nas.locator(".hh-ticks .tk.pool").evaluate("(e) => getComputedStyle(e).borderRadius") == "2.5px"
+    # Bottom line: the pies, under the squares.
+    pies = nas.locator(".hh-pies .pie")
+    assert pies.count() == 4
+    assert _box(nas.locator(".hh-pies"))["y"] >= _box(nas.locator(".hh-ticks"))["y"] + 11
+    classes = [pies.nth(i).get_attribute("class").split()[-1] for i in range(4)]
+    assert classes == ["lo", "s80", "s95", "na"]
+    looks = [_bg(pies.nth(i)) for i in range(4)]
+    assert "rgb(85, 85, 85) 40%" in looks[0][0]
+    assert "rgb(169, 169, 169) 85%" in looks[1][0]
+    assert "rgb(228, 228, 228) 97%" in looks[2][0]
+    # The same colours as the cards' bars at those steps.
+    bars = {"s80": "rgb(169, 169, 169)", "s95": "rgb(228, 228, 228)"}
+    for step, rgb in bars.items():
+        assert p.doc.evaluate(f"""() => {{ const r = document.createElement('div'); r.className = 'sp-row {step}';
+            r.innerHTML = '<span class="sp-bar"><i></i></span>'; document.body.appendChild(r);
+            const c = getComputedStyle(r.querySelector('i')).backgroundColor; r.remove(); return c; }}""") == rgb
+    assert looks[3][0] == "none" and looks[3][1] == "rgb(71, 71, 71)"
+    assert all(t in pies.nth(i).get_attribute("title") for i, t in enumerate(["40% used", "85% used", "97% used",
+                                                                            "not mounted"]))
+    # No filesystems: no second line, no space for one.
+    _set_fs(p, HAOS_ID, [])
+    assert haos.locator(".hh-pies").count() == 0
+    assert abs(_box(haos.locator(".hh-shapes"))["height"] - _box(haos.locator(".hh-ticks"))["height"]) < 0.5
+    # Only filesystems: only pies.
+    _set_fs(p, HAOS_ID, [50], items=[])
+    assert haos.locator(".hh-ticks").count() == 0 and haos.locator(".hh-pies .pie").count() == 1
+    # Aligned down the page: the shapes' right edges.
+    rights = {round(_box(_sections(p).nth(i).locator(".hh-shapes"))["x"]
+                    + _box(_sections(p).nth(i).locator(".hh-shapes"))["width"], 1) for i in range(_sections(p).count())}
+    assert len(rights) == 1
+    for i in range(_sections(p).count()):
+        r = _sections(p).nth(i)
+        meta, shapes = _box(r.locator(".hh-meta")), _box(r.locator(".hh-shapes"))
+        assert meta["x"] + meta["width"] <= shapes["x"] + 0.5
+        name = _box(r.locator(".hh-name"))
+        assert name["x"] + name["width"] <= shapes["x"] + 0.5
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r4-shapes-{width}")
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])
+def test_not_answering_shapes_are_amber_outlines(page, width, touch):
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    _set_fs(p, MAC_ID, [60, None])
+    mac = _section(p, "STUDIO-MAC")
+    amber = _rgb(mac.locator(".hh-off"))
+
+    def check(opacity):
+        for loc in (mac.locator(".tk").first, mac.locator(".pie").first, mac.locator(".pie").nth(1)):
+            bg, border, style = _bg(loc)
+            assert bg == "none" and border == amber and style == "solid"
+            assert loc.evaluate("(e) => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+            assert loc.evaluate("(e) => getComputedStyle(e).opacity") == opacity
+        assert mac.locator(".pie").first.evaluate("(e) => getComputedStyle(e).borderRadius") == "50%"
+
+    check("1")
+    _age(p, MAC_ID, 2 * 86400)
+    assert p.wait(lambda: "was" in mac.locator(".hh-shapes").get_attribute("class"))
+    _set_fs(p, MAC_ID, [60, None])
+    check("0.55")
+    assert "last known" in mac.locator(".pie").first.get_attribute("title")
+    # An answering machine keeps its colours.
+    nas = _section(p, "NAS-01")
+    assert _bg(nas.locator(".pie").first)[0] != "none"
+    assert nas.locator(".tk").first.evaluate("(e) => getComputedStyle(e).backgroundColor") != "rgba(0, 0, 0, 0)"
+    assert not p.errors, p.errors
+    p.shot(f"r4-silent-{width}")
+
+
+def test_card_space_bars_keep_their_colours(page):
+    """The cards' disk space bars are unchanged: grey steps only."""
+    p = page()
+    rows = p.frame.locator(".sp-row")
+    rows.first.wait_for()
+    for i in range(rows.count()):
+        step = rows.nth(i).get_attribute("class").split()[-1]
+        fill = rows.nth(i).locator(".sp-bar i").evaluate("(e) => getComputedStyle(e).backgroundColor")
+        want = {"lo": "rgb(85, 85, 85)", "s80": "rgb(169, 169, 169)", "s90": "rgb(198, 198, 198)",
+                "s95": "rgb(228, 228, 228)"}.get(step)
+        if want:
+            assert fill == want, (step, fill)
+
+
+_FS_SOURCES = """(id) => {
+  const st = Alpine.$data(document.querySelector('[x-data]'));
+  const d = st.hostData[id] || {};
+  const merged = (d.items || []).flatMap((i) => (i.filesystems || []).map((f) => f.id || f.mountpoint));
+  const own = (d.filesystem_cards || []).map((c) => c.filesystem.id || c.filesystem.mountpoint);
+  return { merged, own };
+}"""
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])
+def test_every_filesystem_gets_a_pie_merged_or_on_its_own_card(page, width, touch):
+    """A pie for each filesystem the machine reports, whether it has its own
+    card or is a bar on a drive or pool card; once each, in the order the
+    bars appear; the counts include them."""
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    seen = {}
+    for name, entry in (("HAOS", HAOS_ID), ("NAS-01", NAS_ID)):
+        src = p.doc.evaluate(_FS_SOURCES, entry)
+        seen[name] = src
+        sec = _section(p, name)
+        pies = sec.locator(".hh-pies .pie")
+        want = list(dict.fromkeys(src["merged"] + src["own"]))
+        assert pies.count() == len(want), (name, src)
+        n = len(want)
+        word = "filesystem" if n == 1 else "filesystems"
+        assert f"{n} {word}" in sec.locator(".hh-shapes").get_attribute("title")
+        assert f"{n} {word}" in sec.locator(".sr").inner_text()
+    # HAOS: its filesystems are all bars on its drive cards, none its own.
+    assert seen["HAOS"]["merged"] and not seen["HAOS"]["own"]
+    # NAS-01: both kinds.
+    assert seen["NAS-01"]["merged"] and seen["NAS-01"]["own"]
+    # The order is the bars' order on the cards: in All devices, read the
+    # mount points off NAS-01's cards and compare with the pies' titles.
+    titles = [t.split(" (filesystem)")[0] for t in
+              _section(p, "NAS-01").locator(".pie").evaluate_all("(ps) => ps.map((x) => x.title)")]
+    p.frame.locator(".seg button[aria-label='All devices']").click()
+    p.card("NAS-01").wait_for()
+    mounts = []
+    for card in _cards_of(p, "NAS-01").all():
+        if card.locator(".c-where").inner_text().startswith("Filesystem"):
+            mounts.append(card.locator(".c-title").inner_text().strip())
+        else:
+            mounts += [m.strip() for m in card.locator(".sp-mount").all_inner_texts()]
+    assert titles == list(dict.fromkeys(mounts))
+    assert not p.errors, p.errors
+
+
+def test_a_filesystem_on_two_cards_has_one_pie(page):
+    p = page(storage={})
+    _sections(p).first.wait_for()
+    # The same filesystem merged on a drive and also as its own card.
+    p.doc.evaluate("""(id) => { const st = Alpine.$data(document.querySelector('[x-data]'));
+      const d = st.hostData[id]; const f = (d.items || []).flatMap((i) => i.filesystems || [])[0];
+      st.hostData = Object.assign({}, st.hostData, { [id]: Object.assign({}, d, {
+        filesystem_cards: (d.filesystem_cards || []).concat([{ card_id: id + '|fs:dup', filesystem: f }]) }) }); }""",
+                   HAOS_ID)
+    p.page.wait_for_timeout(250)
+    src = p.doc.evaluate(_FS_SOURCES, HAOS_ID)
+    assert len(src["merged"] + src["own"]) == len(set(src["merged"] + src["own"])) + 1
+    assert _section(p, "HAOS").locator(".pie").count() == len(set(src["merged"] + src["own"]))
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])
+def test_grip_and_chevron_are_centred_on_the_whole_header_row(page, width, touch):
+    """The grip and the fold chevron, one group at the left, both centred on
+    the whole header row (name line and meta line, and more lines when the
+    meta wraps); the chevron still folds and the grip still moves."""
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    p.doc.evaluate("""() => { const st = Alpine.$data(document.querySelector('[x-data]'));
+        Object.values(st.hostData).forEach((d) => { if (d && d.agent) d.agent.os_name = 'Debian GNU/Linux 12 (bookworm)'; }); }""")
+    _set_fs(p, NAS_ID, [40, 85, 97, None])
+    rows = _sections(p)
+    for i in range(rows.count()):
+        r = rows.nth(i)
+        row = _box(r.locator(".hh-row"))
+        mid = row["y"] + row["height"] / 2
+        grip, chev = _box(r.locator(".hh-grip svg")), _box(r.locator(".hh-chev svg"))
+        assert abs(grip["y"] + grip["height"] / 2 - mid) <= 1, (i, "grip")
+        assert abs(chev["y"] + chev["height"] / 2 - mid) <= 1, (i, "chevron")
+        # Grip, then the chevron, a small gap between them.
+        gap = chev["x"] - (grip["x"] + grip["width"])
+        assert 0 < gap <= 16, gap
+        # The name and meta to their right; on a phone the meta under the
+        # name, never over it.
+        name = _box(r.locator(".hh-name"))
+        assert name["x"] > chev["x"] + chev["width"]
+        if width < 760:
+            meta = r.locator(".hh-meta")
+            if meta.inner_text().strip():
+                assert _box(meta)["y"] >= name["y"] + name["height"] - 3, (i, "meta under name")
+    # A wrapped row is taller than one line: still centred (checked above).
+    assert max(_box(rows.nth(i).locator(".hh-row"))["height"] for i in range(rows.count())) > 40
+    nas = _section(p, "NAS-01")
+    nas.locator(".hh-chev").click()
+    assert p.wait(lambda: "folded" not in nas.get_attribute("class"))
+    nas.locator(".hh-chev").click()
+    assert p.wait(lambda: "folded" in nas.get_attribute("class"))
+    assert not p.errors, p.errors
+    p.shot(f"r4d-grip-chevron-{width}")
+
+
+@pytest.mark.parametrize(("width", "touch"), [(1280, False), (390, False), (375, True)])
+def test_name_and_meta_are_centred_on_a_tall_header_row(page, width, touch):
+    """A row made tall by many shapes keeps its name and meta, as one
+    block, centred on the whole row, like the grip and the chevron; a
+    normal row looks as before; the shapes stay right-aligned at the top
+    and nothing overlaps."""
+    p = page(width=width, storage={}, touch=touch)
+    _sections(p).first.wait_for()
+    _post(p.base, "/fake/control", {"action": "clone", "entry_id": NAS_ID, "count": 30})
+    nas, haos = _section(p, "NAS-01"), _section(p, "HAOS")
+    assert p.wait(lambda: nas.locator(".tk").count() >= 33)
+
+    def offsets(r):
+        row = _box(r.locator(".hh-row"))
+        name, meta = _box(r.locator(".hh-name")), _box(r.locator(".hh-meta"))
+        top, bottom = min(name["y"], meta["y"]), max(name["y"] + name["height"], meta["y"] + meta["height"])
+        return row, name, meta, (top + bottom) / 2 - (row["y"] + row["height"] / 2)
+
+    row_t, name_t, meta_t, off_t = offsets(nas)
+    row_n, name_n, meta_n, off_n = offsets(haos)
+    assert row_t["height"] > row_n["height"] + 20
+    # The block sits where the chevron is: the same offset as on a normal row.
+    assert abs(off_t - off_n) <= 1, (off_t, off_n)
+    chev = _box(nas.locator(".hh-chev svg"))
+    assert abs((chev["y"] + chev["height"] / 2) - (row_t["y"] + row_t["height"] / 2)) <= 1
+    if width < 760:
+        # A normal phone row as before: the name 9 px and the meta 30 px down.
+        assert abs((name_n["y"] - row_n["y"]) - 9) <= 0.5 and abs((meta_n["y"] - row_n["y"]) - 30) <= 0.5
+        assert meta_t["y"] >= name_t["y"] + name_t["height"] - 3
+    # The shapes at the right, from the top, clear of the name and meta.
+    shapes = _box(nas.locator(".hh-shapes"))
+    assert abs((shapes["y"] - row_t["y"]) - (13 if width < 760 else 11)) <= 0.5
+    for b in (name_t, meta_t):
+        assert b["x"] + b["width"] <= shapes["x"] + 0.5
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"r4e-tall-row-{width}")

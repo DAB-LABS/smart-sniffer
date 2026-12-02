@@ -105,7 +105,7 @@ def test_every_command_is_admin_only(tmp_path, monkeypatch):
             with pytest.raises(H.WsError) as err:
                 await H.call(hass, viewer, command, **fields)
             assert err.value.code == "unauthorized", command
-        assert len(H.panel_ws.COMMANDS) == 30
+        assert len(H.panel_ws.COMMANDS) == 31
         for handler in H.panel_ws.COMMANDS:
             assert handler._ws_command.startswith("smart_sniffer/panel/")
     run(tmp_path, body, monkeypatch)
@@ -521,7 +521,8 @@ def test_panel_store_older_minor_is_migrated_and_saved(tmp_path, monkeypatch):
         await pd.state._store.async_save(pd.state.data)
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
     saved = json.loads((storage / "smart_sniffer.panel").read_text())
-    assert saved["minor_version"] == 1 and saved["data"]["notes"] == {"app_hint": True}
+    assert saved["minor_version"] == 2 and saved["data"]["notes"] == {"app_hint": True}
+    assert saved["data"]["machine_order"] == []
     assert saved["data"]["machine_names"] == {NAS: "Old"}
     assert saved["data"]["bogus"] == 1  # a key this build does not know is kept (v1.1)
 
@@ -551,6 +552,45 @@ def test_panel_store_newer_minor_keeps_keys_this_build_does_not_know(tmp_path, m
     assert saved["machine_names"] == {NAS: "Rack"}
 
 
+def test_a_store_saved_by_1_2_keeps_its_machine_order_through_1_1(tmp_path, monkeypatch):
+    """Back to 1.1 and up again: 1.1 (minor 1, no machine_order) reads the
+    file 1.2 wrote, saves it with its own changes, and the machine order is
+    still there for 1.2."""
+    storage = Path(tmp_path, ".storage")
+
+    async def on_12(hass, board, conn):
+        await H.call(hass, conn, "machines/order", order=[MAC, NAS])
+        pd = H.panel_data.panel_data(hass)
+        await pd.state._store.async_save(pd.state.data)
+    run(tmp_path, on_12, monkeypatch, specs=[H.BOARD[1], H.BOARD[2]])
+    assert json.loads((storage / "smart_sniffer.panel").read_text())["minor_version"] == 2
+
+    state_mod = __import__("custom_components.smart_sniffer.panel_state", fromlist=["x"])
+    newer = state_mod.empty_panel_state
+
+    def as_1_1():
+        out = newer()
+        out.pop("machine_order")
+        return out
+
+    with monkeypatch.context() as m:
+        m.setattr(state_mod, "PANEL_STORE_MINOR", 1)
+        m.setattr(state_mod, "empty_panel_state", as_1_1)
+
+        async def on_11(hass, board, conn):
+            await H.call(hass, conn, "note/dismiss", note="app_hint")
+            pd = H.panel_data.panel_data(hass)
+            await pd.state._store.async_save(pd.state.data)
+        run(tmp_path, on_11, monkeypatch, specs=[H.BOARD[1], H.BOARD[2]])
+    saved = json.loads((storage / "smart_sniffer.panel").read_text())
+    assert saved["minor_version"] == 1
+    assert saved["data"]["machine_order"] == [MAC, NAS] and saved["data"]["notes"] == {"app_hint": True}
+
+    async def again(hass, board, conn):
+        assert (await H.call(hass, conn, "cards"))["state"]["machine_order"] == [MAC, NAS]
+    run(tmp_path, again, monkeypatch, specs=[H.BOARD[1], H.BOARD[2]])
+
+
 def test_corrupt_panel_store_starts_empty_and_keeps_the_bad_file(tmp_path, monkeypatch):
     """Home Assistant moves an unreadable Store file aside (".corrupt.<time>")
     and starts it empty; the panel goes on with empty settings."""
@@ -574,13 +614,15 @@ def test_entry_removal_forgets_the_panels_state(tmp_path, monkeypatch):
         fs = _card(cards, NAS, "/srv/backup")
         await H.call(hass, conn, "card/hidden", card_id=fs, hidden=True)
         await H.call(hass, conn, "machine/name", entry_id=NAS, name="Gone soon")
+        await H.call(hass, conn, "machines/order", order=[NAS, MAC])
         package = _package_init()
         entry = hass.config_entries.async_get_entry(NAS)
         await package.async_remove_entry(hass, entry)
         state = H.panel_data.panel_data(hass).state.data
         assert state["hidden"] == {} and state["machine_names"] == {}
         assert H.panel_data.panel_data(hass).views.get(NAS) is None
-    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
+        assert state["machine_order"] == [MAC]
+    run(tmp_path, body, monkeypatch, specs=[H.BOARD[1], H.BOARD[2]])
 
 
 # ── Registration ──────────────────────────────────────────────────────────
@@ -648,9 +690,9 @@ def test_panel_registered_once_per_run(tmp_path, monkeypatch, new_api):
         url, path, _cache = hass.http.calls[0][1][0]
         assert url == "/smart_sniffer_static" and path.endswith("smart_sniffer/panel")
         assert commands.count("smart_sniffer/info") == 1
-        # The panel's 30, info, and the App's 5 (import, its result and
+        # The panel's 31, info, and the App's 5 (import, its result and
         # thresholds for the App, 2 for the panel's report line).
-        assert len(commands) == 36
+        assert len(commands) == 37
         assert commands.count("smart_sniffer/app/thresholds") == 1
         assert commands.count("smart_sniffer/app/import") == 1
         assert hass.http.views == ["/api/smart_sniffer/replica/upload",
@@ -755,7 +797,7 @@ def test_a_dev_build_of_the_apps_agent_is_haos(tmp_path, monkeypatch):
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1], dev, lan])
 
 
-# ── v1.2: machines that stopped answering ─────────────────────────────────
+# ── v1.2: machines that stopped answering, and the machine order ──────────
 
 
 def test_stage_one_waits_three_polls_within_three_minutes_and_an_hour():
@@ -873,3 +915,34 @@ def test_the_kept_view_never_stops_a_poll(tmp_path, monkeypatch):
                             lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
         coord._listeners[0]()  # logs, does not raise
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
+
+
+def test_machine_order_is_stored_for_every_admin(tmp_path, monkeypatch):
+    monkeypatch.setattr(H.panel_ws, "PUSH_DELAY", 0.01)
+
+    async def body(hass, board, conn):
+        assert (await H.call(hass, conn, "cards"))["state"]["machine_order"] == []
+        other = H.FakeConnection(hass)
+        await H.call(hass, other, "subscribe")
+        result = await H.call(hass, conn, "machines/order", order=[MAC, NAS, MAC, "01NOSUCH"])
+        assert result == {"machine_order": [MAC, NAS]}
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if any(e["type"] == "state" for e in other.events):
+                break
+        pushed = next(e for e in other.events if e["type"] == "state")["state"]
+        assert pushed["machine_order"] == [MAC, NAS]
+        # A second admin moves one machine: the last save wins, and what it
+        # did not send keeps its place after it.
+        result = await H.call(hass, other, "machines/order", order=[HAOS, NAS])
+        assert result["machine_order"] == [HAOS, NAS, MAC]
+        state = (await H.call(hass, conn, "cards"))["state"]
+        assert state["machine_order"] == [HAOS, NAS, MAC]
+        with pytest.raises(H.WsError) as err:
+            await H.call(hass, conn, "machines/order", order="nope")
+        assert err.value.code == "invalid_format"
+        viewer = H.FakeConnection(hass, admin=False)
+        with pytest.raises(H.WsError) as err:
+            await H.call(hass, viewer, "machines/order", order=[NAS])
+        assert err.value.code == "unauthorized"
+    run(tmp_path, body, monkeypatch)

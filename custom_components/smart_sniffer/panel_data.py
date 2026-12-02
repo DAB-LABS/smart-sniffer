@@ -378,6 +378,7 @@ def page_state(pd: PanelData) -> dict[str, Any]:
         "names": dict(state["card_names"]),
         "host_names": dict(state["machine_names"]),
         "notes": dict(state["notes"]),
+        "machine_order": list(state["machine_order"]),
         "read_only": pd.state.read_only,
     }
 

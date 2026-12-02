@@ -142,6 +142,35 @@ const APP_STORE_PUBLIC = `https://my.home-assistant.io/redirect/supervisor_add_a
 const HACS_REPO_URL = 'https://my.home-assistant.io/redirect/hacs_repository/?owner=DAB-LABS&repository=smart-sniffer&category=integration';
 const HACS_DOCS_URL = 'https://hacs.xyz/docs/use/';
 
+// ── This browser's own choices (v1.2) ───────────────────────────────────
+//
+// The layout (All devices or By machine) and which machine sections are
+// folded are a way of looking, not data: kept per browser, so a phone and a
+// desktop can differ. Everything else the page keeps (card order, names,
+// hidden cards, the machine order) is the integration's, shared by every
+// admin. Storage can be refused (a private window, a locked-down browser):
+// every read and write is guarded, and the page then uses its defaults.
+const LAYOUT_KEY = 'smart_sniffer.v1.layout';
+const FOLDED_KEY = 'smart_sniffer.v1.folded';
+const LAYOUTS = ['all', 'machine'];
+// The grid's card width and gap (cc.css .grid), for its column count.
+const CARD_MIN = 340;
+const GRID_GAP = 14;
+
+function readStored(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch (e) { /* not kept: the defaults next time */ }
+}
+
 function parseBlock(text) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(String(text).trim());
   if (!m) return null;
@@ -322,6 +351,16 @@ function cc() {
     stopped: false,
     scanPolling: false,
     now: Date.now(),
+    // v1.2: the layout ('all' or 'machine', chosen once per page load, see
+    // chooseLayout), each machine section's fold (entry id -> true when
+    // folded; a machine not in it starts folded), the stored machine order
+    // and a machine being dragged.
+    layout: 'all',
+    layoutChosen: false,
+    folded: {},
+    machineOrder: [],
+    mdrag: null,
+    mdragOrder: null,
     // The server's clock less this browser's (v1.2), from the time each
     // answer carries: every "ago" and the not-answering stages count on the
     // server's clock, so a browser whose clock is off does not move them.
@@ -514,10 +553,15 @@ function cc() {
       this.hostsErr = '';
       this.applyAll(r.data);
     },
-    // The server's time with an answer: the clock difference from it.
+    // The server's time with an answer: the clock difference from it. A
+    // difference under half a minute is the answer's way here and the
+    // server's whole seconds, not a clock that is off: none. A clock off by
+    // minutes or hours is what moves the stages.
     noteNow(t) {
       const at = Date.parse(t);
-      if (at) this.skew = at - Date.now();
+      if (!at) return;
+      const skew = at + 500 - Date.now();
+      this.skew = Math.abs(skew) < 30000 ? 0 : skew;
     },
 
     applyAll(data) {
@@ -537,6 +581,8 @@ function cc() {
       this.hostData = hostData;
       this.hosts = hosts;
       this.loaded = true;
+      if (!this.layoutChosen) this.chooseLayout();
+      this.pruneFolded();
     },
 
     applyInfo(info) {
@@ -553,6 +599,7 @@ function cc() {
     applyState(state) {
       if (!state) return;
       this.order = state.order || [];
+      this.machineOrder = state.machine_order || [];
       this.hidden = state.hidden || [];
       this.notes = state.notes || {};
       if (!this.ui.rename) {
@@ -584,6 +631,7 @@ function cc() {
       this.hosts = this.hosts.filter((h) => h.id !== id);
       delete this.hostData[id];
       if (this.ha && this.ha.targets) delete this.ha.targets[id];
+      this.pruneFolded();
     },
 
     subscribe() {
@@ -847,15 +895,19 @@ function cc() {
     },
     // The grid's column count, kept up to date, so the open + card can
     // tell how wide to be.
+    // Every grid (one in All devices, one per machine in By machine) is as
+    // wide as the .hosts box around them, so the count comes from its width
+    // and the grid's own rule (cc.css: auto-fill, CARD_MIN, GRID_GAP).
     watchCols() {
-      const grid = document.querySelector('.grid');
-      if (!grid) return;
+      const box = document.querySelector('.hosts');
+      if (!box) return;
       const read = () => {
-        const n = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+        const w = box.getBoundingClientRect().width;
+        const n = Math.max(1, Math.floor((w + GRID_GAP) / (CARD_MIN + GRID_GAP)));
         if (n !== this.ui.cols) this.ui.cols = n;
       };
       read();
-      if (window.ResizeObserver) new ResizeObserver(read).observe(grid);
+      if (window.ResizeObserver) new ResizeObserver(read).observe(box);
     },
     // A card with Details open grows down; every other card in its grid
     // row keeps the height that row had while it was closed, so nothing
@@ -867,7 +919,7 @@ function cc() {
     // inside an open card leaves its row's pins as they are; one inside a
     // closed card pins its row again, and only when the card's size changed.
     watchRows() {
-      const grid = document.querySelector('.grid');
+      const grid = document.querySelector('.hosts');
       if (!grid) return;
       const later = (full, cards) => {
         if (full) rows.full = true;
@@ -898,7 +950,15 @@ function cc() {
       new MutationObserver((ms) => {
         const cards = new Set();
         for (const m of ms) {
-          if (m.target === grid || (m.type === 'attributes' && m.target.parentElement === grid)) { later(true); return; }
+          // A card or a section came or went, a card opened or closed, a
+          // machine folded: every row again.
+          const t = m.target;
+          const structural = t === grid || (t.classList && (t.classList.contains('grid')
+            || t.classList.contains('hg') || t.classList.contains('hg-body')));
+          const cardClass = m.type === 'attributes' && t.parentElement && t.parentElement.classList
+            && t.parentElement.classList.contains('grid');
+          if ((m.type === 'childList' && structural) || cardClass
+            || (m.type === 'attributes' && t.classList && t.classList.contains('hg'))) { later(true); return; }
           const card = cardOf(m.target);
           if (card && !card.classList.contains('open')) cards.add(card);
         }
@@ -906,9 +966,13 @@ function cc() {
       }).observe(grid, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
     },
     gridItems() {
-      const grid = document.querySelector('.grid');
-      if (!grid) return [];
-      return [...grid.children].filter((e) => e.tagName !== 'TEMPLATE' && e.getClientRects().length);
+      return [...document.querySelectorAll('.hosts .grid')].flatMap((g) => [...g.children])
+        .filter((e) => e.tagName !== 'TEMPLATE' && e.getClientRects().length);
+    },
+    // A grid row: the cards of one grid that share a top.
+    rowKeyer() {
+      const grids = [...document.querySelectorAll('.hosts .grid')];
+      return (e) => `${grids.indexOf(e.parentElement)}:${Math.round(e.offsetTop)}`;
     },
     // A card's height at its own content, as a closed card in a closed row.
     naturalH(e) {
@@ -940,8 +1004,9 @@ function cc() {
     pinGroup(items) {
       const isOpen = (e) => e.classList.contains('open');
       items.forEach((e) => { e.style.height = ''; e.style.alignSelf = 'start'; });
+      const key = this.rowKeyer();
       const got = items.map((e) => ({
-        e, open: isOpen(e), top: Math.round(e.offsetTop),
+        e, open: isOpen(e), top: key(e),
         h: isOpen(e) ? rows.closedH[e.dataset.card].h : e.getBoundingClientRect().height,
       }));
       const byRow = new Map();
@@ -979,15 +1044,16 @@ function cc() {
       if (!items.some(isOpen)) return;
       if (items.some((e) => isOpen(e) && !this.knownClosed(e))) { this.remeasure(); return; }
       const tops = new Set();
+      const key = this.rowKeyer();
       cards.forEach((e) => {
         if (!e.isConnected || isOpen(e) || !e.getClientRects().length) return;
         const h = this.contentH(e);
         if (rows.sig[e.dataset.card] === h) return;
         rows.sig[e.dataset.card] = h;
-        tops.add(Math.round(e.offsetTop));
+        tops.add(key(e));
       });
       tops.forEach((top) => {
-        const row = items.filter((e) => Math.round(e.offsetTop) === top);
+        const row = items.filter((e) => key(e) === top);
         if (row.some(isOpen)) this.pinGroup(row);
       });
     },
@@ -1007,9 +1073,8 @@ function cc() {
       try {
         ids.forEach((k) => { this.ui.open[k] = false; });
         await flush(); await flush();
-        const grid = document.querySelector('.grid');
         ids.forEach((k) => {
-          const e = grid && grid.querySelector(`[data-card="${CSS.escape(k)}"]`);
+          const e = document.querySelector(`.grid [data-card="${CSS.escape(k)}"]`);
           if (e) rows.closedH[k] = { w: this.cardW(e), h: this.naturalH(e) };
         });
       } finally {
@@ -1020,9 +1085,8 @@ function cc() {
         // taller page) must not send it round again. Measuring on every
         // pass froze the page: close, no scrollbar, wider; open, scrollbar,
         // narrower; never the same width, never a frame in between.
-        const grid = document.querySelector('.grid');
         ids.forEach((k) => {
-          const e = grid && grid.querySelector(`[data-card="${CSS.escape(k)}"]`);
+          const e = document.querySelector(`.grid [data-card="${CSS.escape(k)}"]`);
           if (e && rows.closedH[k]) rows.closedH[k].w = this.cardW(e);
         });
         rows.busy = false;
@@ -1135,7 +1199,12 @@ function cc() {
       if (!r) return;
       this.ui.rename = null;
       // Ended from the keyboard: focus goes back to what was renamed.
-      if (byKey && r.kb) {
+      if (byKey && r.kb && r.what === 'header') {
+        this.$nextTick(() => {
+          const back = document.querySelector(`section[data-machine="${CSS.escape(r.hostId)}"] .hh-name`);
+          if (back) back.focus({ preventScroll: true });
+        });
+      } else if (byKey && r.kb) {
         this.$nextTick(() => {
           const card = document.querySelector(`article.card[data-card="${CSS.escape(r.id)}"]`);
           const back = card && card.querySelector(r.what === 'pill' ? '.pill-ed' : '.t-name');
@@ -1144,6 +1213,11 @@ function cc() {
       }
       const name = String(r.value || '').replace(/\s+/g, ' ').trim();
       if (!save || name === r.was) return;
+      if (r.what === 'header') {
+        const h = this.hosts.find((x) => x.id === r.hostId);
+        if (h) this.saveHostName(h, name);
+        return;
+      }
       const c = this.allCards.find((x) => x.id === r.id);
       if (!c) return;
       if (r.host) this.saveHostName(c.h, name);
@@ -2155,6 +2229,7 @@ function cc() {
       if (!act || !act.host) return;
       const card = this.shownCards.find((c) => c.h && c.h.id === act.host);
       if (!card) return;
+      if (this.layout === 'machine') this.setFold(act.host, false);
       this.$nextTick(() => {
         const el = document.querySelector(`.grid [data-card="${CSS.escape(card.id)}"]`);
         if (!el) return;
@@ -2430,7 +2505,9 @@ function cc() {
       this.dragOrder = start.slice();
       const onMove = (ev) => this.dragMove(ev);
       const onUp = () => this.dragEnd();
-      this.drag = { id: c.id, offX: x - r.left, offY: y - r.top, lifted, start, onMove, onUp };
+      // By machine: a card moves among its own machine's cards only.
+      const machine = this.layout === 'machine' && c.h ? c.h.id : null;
+      this.drag = { id: c.id, machine, offX: x - r.left, offY: y - r.top, lifted, start, onMove, onUp };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
@@ -2447,6 +2524,10 @@ function cc() {
       for (const el of document.querySelectorAll('.grid > article[data-card]')) {
         const id = el.dataset.card;
         if (id === d.id) continue;
+        if (d.machine !== null) {
+          const sec = el.closest('[data-machine]');
+          if (!sec || sec.dataset.machine !== d.machine) continue;
+        }
         const r = el.getBoundingClientRect();
         if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) continue;
         const before = ev.clientX < r.left + r.width / 2;
@@ -2474,7 +2555,8 @@ function cc() {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
       if (!step) return;
       e.preventDefault();
-      const shown = this.shownCards.map((x) => x.id);
+      const own = this.layout === 'machine' && c.h ? (x) => x.h && x.h.id === c.h.id : () => true;
+      const shown = this.shownCards.filter(own).map((x) => x.id);
       const i = shown.indexOf(c.id);
       const j = i + step;
       if (i < 0 || j < 0 || j >= shown.length) return;
@@ -2494,6 +2576,337 @@ function cc() {
       const r = await this.request('cards/order', { method: 'PUT', body: { order } });
       if (!r.ok) {
         this.order = was;
+        this.pageErr = 'The new order was not saved. Try again.';
+      }
+    },
+
+    // ── Layouts: All devices and By machine (v1.2) ──────────────────
+    // The machines that count for the first-load rule: every entry that is
+    // not disabled, the Replica left out (it is test drives, not a machine).
+    // From the host list, so the answer does not wait for any machine's read.
+    get countedMachines() {
+      return this.hosts.filter((h) => !h.disabled && h.kind !== 'replica').length;
+    },
+    // Once per page load, at the first answer: this browser's choice, else
+    // By machine for two machines or more and All devices for one. Never
+    // changed by the page itself after that.
+    chooseLayout() {
+      const saved = readStored(LAYOUT_KEY);
+      this.layout = LAYOUTS.includes(saved) ? saved : this.countedMachines >= 2 ? 'machine' : 'all';
+      let folded = null;
+      try {
+        folded = JSON.parse(readStored(FOLDED_KEY) || 'null');
+      } catch (e) {
+        folded = null;
+      }
+      if (folded && typeof folded === 'object' && !Array.isArray(folded)) {
+        const clean = {};
+        Object.entries(folded).forEach(([id, f]) => { if (typeof f === 'boolean') clean[id] = f; });
+        this.folded = clean;
+      }
+      this.layoutChosen = true;
+    },
+    setLayout(layout) {
+      if (!LAYOUTS.includes(layout)) return;
+      this.layout = layout;
+      this.layoutChosen = true;
+      writeStored(LAYOUT_KEY, layout);
+    },
+    // Fold states of machines that are gone are forgotten.
+    pruneFolded() {
+      if (!this.loaded) return;
+      const ids = new Set(this.hosts.map((h) => h.id));
+      const kept = {};
+      let dropped = false;
+      Object.entries(this.folded).forEach(([id, f]) => { if (ids.has(id)) kept[id] = f; else dropped = true; });
+      if (!dropped) return;
+      this.folded = kept;
+      writeStored(FOLDED_KEY, JSON.stringify(kept));
+    },
+    isFolded(h) {
+      return this.folded[h.id] !== false;
+    },
+    setFold(id, folded) {
+      this.folded = { ...this.folded, [id]: folded };
+      writeStored(FOLDED_KEY, JSON.stringify(this.folded));
+    },
+    toggleFold(h) {
+      this.setFold(h.id, !this.isFolded(h));
+    },
+    // Every machine section open: the toolbar's chevron points up and folds
+    // them all; otherwise it points down and opens them all (v1.2 r3).
+    get allOpen() {
+      const hosts = this.sectionHosts;
+      return hosts.length > 0 && hosts.every((h) => !this.isFolded(h));
+    },
+    foldAll(folded) {
+      const next = { ...this.folded };
+      this.sectionHosts.forEach((h) => { next[h.id] = folded; });
+      this.folded = next;
+      writeStored(FOLDED_KEY, JSON.stringify(next));
+    },
+    // The machine sections, in order: the stored machine order (set by the
+    // first drag); until then, and for machines it does not name, where
+    // each machine's first card sits in the card order. Disabled entries
+    // have no section.
+    get sectionHosts() {
+      const hosts = this.hosts.filter((h) => !h.disabled);
+      const first = new Map();
+      this.orderedCards.forEach((c, i) => { if (c.h && !first.has(c.h.id)) first.set(c.h.id, i); });
+      const sorted = (list, rank) => list.map((h, i) => ({ h, i, o: rank(h) }))
+        .sort((a, b) => (a.o - b.o) || (a.i - b.i)).map((x) => x.h);
+      const byCards = sorted(hosts, (h) => (first.has(h.id) ? first.get(h.id) : Infinity));
+      const order = this.mdragOrder || this.machineOrder;
+      if (!order.length) return byCards;
+      const at = new Map(order.map((id, i) => [id, i]));
+      return sorted(byCards, (h) => (at.has(h.id) ? at.get(h.id) : Infinity));
+    },
+    // What the page draws: one group (All devices) or a section per
+    // machine, then the + card on its own.
+    get groups() {
+      if (this.layout !== 'machine') return [{ key: 'all', h: null, folded: false, cards: this.shownCards, plus: true }];
+      const shown = this.shownCards;
+      const out = this.sectionHosts.map((h) => {
+        const folded = this.isFolded(h);
+        return { key: h.id, h, folded, plus: false,
+          cards: folded ? [] : shown.filter((c) => c.h && c.h.id === h.id) };
+      });
+      out.push({ key: '+', h: null, folded: false, cards: [], plus: true });
+      return out;
+    },
+    // A machine's cards as the page shows them (hidden ones only while the
+    // eye shows them), folded or not.
+    machineCards(h) {
+      return this.shownCards.filter((c) => c.h && c.h.id === h.id);
+    },
+    hhName(h) {
+      return this.hostName(h).toUpperCase();
+    },
+    // ── Renaming a machine from its header (v1.2 r3) ────────────────
+    // The card title's pattern: a click, Enter or F2 on the name opens a
+    // field in the name's own cell; Enter saves, Esc cancels, empty brings
+    // the original back. Kept as the machine's panel name (the one its
+    // cards' pills show), shared by every admin. HAOS and the Replicas
+    // keep their fixed names.
+    canRenameMachine(h) {
+      return !!h && h.kind === 'field' && !h.fixed;
+    },
+    renamingHost(h) {
+      const r = this.ui.rename;
+      return !!(r && r.what === 'header' && r.hostId === h.id);
+    },
+    startHostRename(h, ev) {
+      if (!this.canRenameMachine(h)) return;
+      if (this.ui.rename) this.finishRename(true);
+      const value = this.hostName(h);
+      const kb = !!(ev && ev.type === 'keydown');
+      this.ui.rename = { id: `hh:${h.id}`, what: 'header', hostId: h.id, host: true, value, was: value, kb,
+                         t0: Date.now(), h: 0, w: 0 };
+      this.$nextTick(() => {
+        const f = document.querySelector(`section[data-machine="${CSS.escape(h.id)}"] .hh-name-in`);
+        if (f) { f.focus(); f.select(); }
+      });
+    },
+    hostNameKey(e, h) {
+      if (e.key !== 'Enter' && e.key !== 'F2') return;
+      e.preventDefault();
+      this.startHostRename(h, e);
+    },
+    // Left of the header: the system, the address, the agent's version.
+    hhMeta(h) {
+      const d = this.hostData[h.id];
+      const agent = (d && d.agent) || {};
+      if (h.kind === 'replica') return [{ k: 'sys', t: 'Test drives' }];
+      const system = agent.os_name || agent.os || '';
+      const addr = h.kind === 'field' && h.address ? `${h.address}:${h.port}` : '';
+      // Each part says what it is: a phone's header shows the system only.
+      return [{ k: 'sys', t: system }, { k: 'addr', t: addr },
+        { k: 'agent', t: agent.version ? `agent ${agent.version}` : '' }].filter((m) => m.t);
+    },
+    hhCount(h) {
+      const n = { drive: 0, pool: 0, filesystem: 0 };
+      this.machineCards(h).forEach((c) => { if (c.kind === 'drive' || c.kind === 'pool') n[c.kind] += 1; });
+      n.filesystem = this.machineFilesystems(h).length;
+      return [n.drive && this.plural(n.drive, 'drive', 'drives'), n.pool && this.plural(n.pool, 'pool', 'pools'),
+        n.filesystem && this.plural(n.filesystem, 'filesystem', 'filesystems')].filter(Boolean).join(', ');
+    },
+    // One square per card, in card order: filled in the card's health
+    // (grey for not known: a read that failed, a Replica file that is gone,
+    // a machine with nothing read yet), a thin outline for a filesystem
+    // (no health check), rounded corners for a pool. Glance only: the
+    // titles are for a mouse; the header's summary says it in words.
+    ticks(h) {
+      const two = this.stage(h) === 2;
+      const asOf = two ? `, ${this.asOf(h)}` : '';
+      return this.machineCards(h).filter((c) => c.kind !== 'filesystem').map((c) => {
+        if (!['drive', 'pool'].includes(c.kind)) {
+          const why = this.pending(h) ? 'wants a password' : this.machineText(c) || 'nothing read yet';
+          return { id: c.id, cls: 'unknown', title: `${this.hhName(h)}: ${why}` };
+        }
+        const health = this.health(c) || 'unknown';
+        const word = { attention: 'Attention', maybe: 'Maybe', ok: 'OK', unknown: 'health not known' }[health];
+        const what = c.kind === 'pool' ? `${this.title(c)} (ZFS pool)` : this.title(c);
+        const title = two ? `${what}: last known ${word}${asOf}`
+          : `${what}: ${health === 'ok' ? 'Health OK' : health === 'unknown' ? 'Health not known' : word}`;
+        return { id: c.id, cls: `${health}${c.kind === 'pool' ? ' pool' : ''}`, title };
+      });
+    },
+    // One pie per filesystem card, the header's second line: filled
+    // clockwise by the share used, in the card bar's brightness step (the
+    // fuller, the brighter; space is not health, so never amber or red); an
+    // empty outline for one not mounted or not read.
+    // Every filesystem the machine's cards show, once each, in the order
+    // the bars appear: a filesystem card's own, and those merged onto a
+    // drive or pool card, in that card's place.
+    machineFilesystems(h) {
+      const seen = new Set();
+      const out = [];
+      this.machineCards(h).forEach((c) => {
+        if (!['drive', 'pool', 'filesystem'].includes(c.kind)) return;
+        this.spaces(c).forEach((f) => {
+          if (!f) return;
+          const key = f.id || f.mountpoint;
+          if (!key || seen.has(key)) return;
+          seen.add(key);
+          out.push({ key, f, title: c.kind === 'filesystem' ? this.title(c) : f.mountpoint });
+        });
+      });
+      return out;
+    },
+    pies(h) {
+      const two = this.stage(h) === 2;
+      return this.machineFilesystems(h).map((x) => {
+        const c = { id: `${h.id}|pie:${x.key}` };
+        const f = x.f || {};
+        const na = f.status !== 'ok' || f.use_percent === null || f.use_percent === undefined;
+        const step = na ? 'na' : this.spaceStep(f);
+        const p = na ? 0 : Math.max(0, Math.min(100, this.pct(f)));
+        const what = `${x.title} (filesystem)`;
+        const said = na ? 'not mounted or not read' : `${p}% used`;
+        return { id: c.id, cls: step, p, title: two ? `${what}: last known ${said}, ${this.asOf(h)}` : `${what}: ${said}` };
+      });
+    },
+    // The header's words for a screen reader, counts only: "HP-LAPTOP: 3
+    // drives, 1 Attention, 2 OK; not answering for 15 days".
+    hhSummary(h) {
+      const n = { attention: 0, maybe: 0, ok: 0, unknown: 0 };
+      this.machineCards(h).forEach((c) => {
+        if (c.kind === 'drive' || c.kind === 'pool') n[this.health(c) || 'unknown'] += 1;
+      });
+      const parts = [this.hhCount(h) || 'nothing read yet'];
+      if (n.attention) parts.push(`${n.attention} Attention`);
+      if (n.maybe) parts.push(`${n.maybe} Maybe`);
+      if (n.ok) parts.push(`${n.ok} OK`);
+      if (n.unknown) parts.push(`${n.unknown} not known`);
+      const off = this.stage(h) >= 1 ? `; ${this.offFor(h).toLowerCase()}` : '';
+      return `${this.hhName(h)}: ${parts.join(', ')}${off}`;
+    },
+
+    // ── Moving a machine section ────────────────────────────────────
+    // As cards move: its grip by mouse at once, by finger after a hold,
+    // and by arrow keys. Only By machine has sections to move.
+    mgripDown(e, h) {
+      if (e.button !== undefined && e.button !== 0) return;
+      const el = e.currentTarget.closest('section[data-machine]');
+      if (e.pointerType !== 'touch') {
+        e.preventDefault();
+        this.startMDrag(h, el, e.clientX, e.clientY);
+        return;
+      }
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      let timer = null;
+      const stop = () => {
+        clearTimeout(timer);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+      };
+      const move = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) stop(); };
+      timer = setTimeout(() => { stop(); this.startMDrag(h, el, x0, y0); }, LONG_PRESS_MS);
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
+    },
+    startMDrag(h, el, x, y) {
+      if (this.mdrag || this.drag || !el) return;
+      const head = el.querySelector('.hh-row') || el;
+      const r = head.getBoundingClientRect();
+      const lifted = head.cloneNode(true);
+      lifted.classList.add('lifted', 'hh-lifted');
+      // The header row is a subgrid of the machine list; out of the list,
+      // the copy in hand takes the list's columns as they are now.
+      const list = el.closest('.hosts');
+      const cols = list ? getComputedStyle(list).gridTemplateColumns : '';
+      Object.assign(lifted.style, { width: `${r.width}px`, height: `${r.height}px`, left: `${r.left}px`, top: `${r.top}px`,
+        gridTemplateColumns: cols && cols !== 'none' ? cols : '' });
+      document.getElementById('drag-layer').appendChild(lifted);
+      const start = this.sectionHosts.map((x2) => x2.id);
+      this.mdragOrder = start.slice();
+      const onMove = (ev) => this.mdragMove(ev);
+      const onUp = () => this.mdragEnd();
+      this.mdrag = { id: h.id, offX: x - r.left, offY: y - r.top, lifted, start, onMove, onUp };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    // The dragged machine goes after every other machine whose header's
+    // middle is above the pointer.
+    mdragMove(ev) {
+      const d = this.mdrag;
+      if (!d) return;
+      ev.preventDefault();
+      d.lifted.style.left = `${ev.clientX - d.offX}px`;
+      d.lifted.style.top = `${ev.clientY - d.offY}px`;
+      const edge = 60;
+      if (ev.clientY < edge) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+      const others = [...document.querySelectorAll('section.hg[data-machine]')]
+        .filter((s) => s.dataset.machine !== d.id);
+      let at = 0;
+      others.forEach((s) => {
+        const r = (s.querySelector('.hh-row') || s).getBoundingClientRect();
+        if (ev.clientY > r.top + r.height / 2) at += 1;
+      });
+      const order = others.map((s) => s.dataset.machine);
+      order.splice(at, 0, d.id);
+      if (order.join('\n') !== this.mdragOrder.join('\n')) this.mdragOrder = order;
+    },
+    mdragEnd() {
+      const d = this.mdrag;
+      if (!d) return;
+      window.removeEventListener('pointermove', d.onMove);
+      window.removeEventListener('pointerup', d.onUp);
+      window.removeEventListener('pointercancel', d.onUp);
+      d.lifted.remove();
+      const order = this.mdragOrder;
+      this.mdrag = null;
+      this.mdragOrder = null;
+      if (order.join('\n') !== d.start.join('\n')) this.saveMachineOrder(order);
+    },
+    mgripKey(e, h) {
+      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const order = this.sectionHosts.map((x) => x.id);
+      const i = order.indexOf(h.id);
+      const j = i + step;
+      if (i < 0 || j < 0 || j >= order.length) return;
+      order.splice(i, 1);
+      order.splice(j, 0, h.id);
+      this.saveMachineOrder(order);
+      this.$nextTick(() => {
+        const el = document.querySelector(`section[data-machine="${CSS.escape(h.id)}"] .hh-grip`);
+        if (el) el.focus();
+      });
+    },
+    async saveMachineOrder(order) {
+      const was = this.machineOrder;
+      this.machineOrder = order;
+      this.pageErr = '';
+      const r = await this.ws({ type: 'machines/order', order });
+      if (!r.ok) {
+        this.machineOrder = was;
         this.pageErr = 'The new order was not saved. Try again.';
       }
     },

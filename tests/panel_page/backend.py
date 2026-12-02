@@ -24,6 +24,8 @@ POST /fake/reset {"scenario": ...} starts a board afresh:
                 scan of 10.0.10.0/24 finds it again on 10.0.10.184; nas-01
                 answers on a second address; two clones share an agent_id
                 under different host names; old-pi gives no agent_id
+    solo_replica  nas-01 alone plus the Replica machine (v1.2: the Replica
+                does not count for the first-load layout rule)
     replica     the board plus the Replica machine with three picks (one
                 whose user file is then deleted), a user file and a file
                 in the /share drop folder; the replicas-moved note set
@@ -33,7 +35,9 @@ poll (a machine's new read pushed), fill (the Replica up to
 its caps), drive (a drive from a fixture file, {"fixture": "<path under
 tests/fixtures>"}, added to a machine's read), age (v1.2: a machine
 stops answering, its last answer {"seconds": n} ago, optionally with
-its poll interval {"scan_interval": s}).
+its poll interval {"scan_interval": s}), clone (v1.2: {"count": n} more
+copies of the machine's first drive), disable (the entry disabled in Home
+Assistant).
 
 + > Replica is the integration's own: its library folders live in the
 test core's config folder (the drop folder in a temporary one), and the
@@ -122,6 +126,8 @@ class Backend:
         specs = [] if scenario == "empty" else [
             s for s in H.BOARD if not (scenario == "no_app" and s["host"].endswith("smart-sniffer-agent"))
         ]
+        if scenario == "solo_replica":
+            specs = [s for s in H.BOARD if s["id"] == "01NAS00000000000000000000B"]
         H.patch_replica(hass)
         rt = H.replica.runtime(hass)
         self.share = Path(self.tmp.name) / "share-replicas"
@@ -154,7 +160,7 @@ class Backend:
             nas = self.board.entries["01NAS00000000000000000000B"]
             hass.config_entries.async_update_entry(nas, data={**nas.data, "agent_id": NAS_ID})
         self._patch()
-        if scenario == "replica":
+        if scenario in ("replica", "solo_replica"):
             await self._replica_board()
         if scenario == "imported":
             await self._imported()
@@ -431,7 +437,8 @@ class Backend:
         body = await request.json()
         action = body.get("action")
         entry_id = body.get("entry_id")
-        coord = self.board.coordinator(entry_id) if entry_id else None
+        coord = self.board.coordinator(entry_id) if entry_id in (
+            self.hass.data.get("smart_sniffer") or {}) else None
         if action == "reach":
             # Which addresses Home Assistant cannot reach, and which want a
             # password (multihome).
@@ -474,6 +481,20 @@ class Backend:
                 entry = self.hass.config_entries.async_get_entry(entry_id)
                 self.hass.config_entries.async_update_entry(
                     entry, data={**entry.data, "scan_interval": int(body["scan_interval"])})
+        elif action == "clone" and coord is not None:
+            first = next(v for k, v in coord.data.items() if not k.startswith("_"))
+            extra = {}
+            for i in range(int(body.get("count", 1))):
+                drive = json.loads(json.dumps(first))
+                drive["id"] = f"{first['id']}-c{i}"
+                drive["serial"] = f"CLONE{i:04d}"
+                extra[drive["id"]] = drive
+            coord.data = {**coord.data, **extra}
+        elif action == "disable" and entry_id:
+            from homeassistant.config_entries import ConfigEntryDisabler  # noqa: PLC0415
+
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            object.__setattr__(entry, "disabled_by", ConfigEntryDisabler.USER)
         elif action == "up" and coord is not None:
             coord.last_update_success = True
             H.panel_data.panel_data(self.hass).read_at[entry_id] = H.panel_data.utc_text()

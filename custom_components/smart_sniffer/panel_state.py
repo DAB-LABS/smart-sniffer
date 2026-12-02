@@ -5,8 +5,9 @@ panel needs them, never during setup:
 
 - The panel Store (``smart_sniffer.panel``), one for the whole integration
   and shared by every admin: machine labels, filesystem card names, hidden
-  cards, the card order, cards removed from the page with the trash, and the
-  notes a user dismissed. Drive and pool names are not here: they are the
+  cards, the card order, cards removed from the page with the trash, the
+  notes a user dismissed and (minor 2, v1.2) the order of the machine
+  sections in the By machine layout. Drive and pool names are not here: they are the
   devices' own ``name_by_user`` in Home Assistant.
 - One view Store per config entry (``smart_sniffer.view.<entry_id>``): the
   machine's last good read as the panel drew it, so a machine that does not
@@ -35,7 +36,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_STORE_KEY = "smart_sniffer.panel"
 PANEL_STORE_VERSION = 1
-PANEL_STORE_MINOR = 1
+PANEL_STORE_MINOR = 2  # 2 (v1.2): machine_order
 PANEL_SAVE_DELAY = 5  # seconds
 
 VIEW_STORE_PREFIX = "smart_sniffer.view"
@@ -56,6 +57,10 @@ def empty_panel_state() -> dict[str, Any]:
         "order_set": False,  # the page was ever ordered by hand
         "removed": {},  # card_id -> ISO time it left the page
         "notes": {},  # note key -> True when dismissed
+        # Entry ids, in the order the By machine layout shows them; empty
+        # until someone moves a machine (the page then orders machines by
+        # where their first card sits in the card order).
+        "machine_order": [],
     }
 
 
@@ -167,6 +172,7 @@ class PanelState:
             for key in ("card_names", "hidden", "removed"):
                 state[key] = {k: v for k, v in state[key].items() if not k.startswith(prefix)}
             state["order"] = [i for i in state["order"] if not i.startswith(prefix)]
+            state["machine_order"] = [i for i in state["machine_order"] if i != entry_id]
 
         try:
             await self.async_change(change)
