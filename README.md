@@ -302,13 +302,28 @@ One grid of cards: one per drive, one per ZFS pool, one for each filesystem that
 - The sliders icon in Details edits a drive's alert thresholds, same as **Configure > Alert thresholds**.
 - The page is shared by every admin: names, hidden cards and order are kept by the integration, not the browser.
 
+### Settings
+
+The gear beside **Refresh** has one switch, **Show in sidebar**. Off hides SMART Sniffer from the sidebar for everyone; monitoring, sensors and notifications keep running. The page stays at `/smart-sniffer`, and each agent device has a **Visit** link to it. **Configure** on the integration links it too. Changing the switch reloads every open Control Center page.
+
+While it is hidden:
+- A user whose default page is SMART Sniffer still sees it in the sidebar.
+- The browser tab and the search bar do not show its name.
+- On Home Assistant 2026.3 and later, a change made to the panel over the websocket (`frontend/update_panel`) wins over this switch. No Home Assistant screen makes such a change for this page.
+
+### When the SMART Sniffer App is removed
+
+If you uninstall the SMART Sniffer App, its machine shows "The SMART Sniffer App was removed. This machine is no longer updating. Remove it below." on its cards, and a Repairs issue says the same. Remove it with the trash on any of its cards, or fix the Repairs issue. Either one clears both. SMART Sniffer never removes it for you, so a reinstall keeps its history.
+
+On Home Assistant 2026.5 and later, Home Assistant stops refreshing its App list while no App entity is enabled, so the note can appear only after a restart.
+
 ### Adding machines
 
 The last card, **+**, adds a machine three ways: **Network** lists agents already found on your LAN and can scan an IP block for more (never asking for a password just to scan); **Add by hand** checks one host and port directly; **Replica** adds test drives.
 
 ### Replicas
 
-Replicas are test drives and pools with readings you choose, behaving exactly like real ones for sensors, notifications and automations, so you can see how Home Assistant reacts to a failing drive without having one. **+ > Replica** lists the available files (a set that ships with SMART Sniffer, plus your own saved ones) and adds whichever you tick. The save icon on any real drive or pool card saves a replica of it, with identifying details replaced. Full format: [Mock Agent](docs/mock-agent.md).
+Replicas are test drives and pools with readings you choose, behaving exactly like real ones for sensors, notifications and automations, so you can see how Home Assistant reacts to a failing drive without having one. **+ > Replica** lists the available files (a set that ships with SMART Sniffer, plus your own saved ones) and adds whichever you tick. Once you have replicas, **Add a replica** in the Replicas section opens the same list on its own, with no network scan. The save icon on any real drive or pool card saves a replica of it, with identifying details replaced. Full format: [Mock Agent](docs/mock-agent.md).
 
 ### Agentic access
 

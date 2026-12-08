@@ -2,6 +2,22 @@
 
 All notable changes to SMART Sniffer are documented here.
 
+## v1.3.0 -- DRAFT, for owner approval (not released)
+
+A clear note when the SMART Sniffer App is removed, a Show in sidebar setting, and a smaller way to add replicas. Update from HACS and restart. The agent and the App are unchanged.
+
+### Added
+- **Removed App.** When the SMART Sniffer App is uninstalled, its machine says so in the Control Center and in Repairs. Remove it from either place. It is never removed for you.
+- **Show in sidebar** (#81), under the new gear beside Refresh. Off hides SMART Sniffer from the sidebar for everyone; monitoring and notifications keep running. Changing it reloads open Control Center pages.
+- **Agent devices have a Visit link to the Control Center.** The integration's Configure menu links it too.
+
+### Changed
+- **Add a replica opens a small Replica window**, with no network scan. The Add a machine row keeps the full + card.
+
+### Upgrade notes
+- Nothing to change. Existing entity IDs stay the same.
+- Going back to 1.2 shows the panel in the sidebar again. Back on 1.3, the setting applies again.
+
 ## v1.2.0 -- 2026-12-01
 
 A By machine view, a clear sign when a machine stops answering, and free space sensors. Update from HACS and restart. The agent and the App are unchanged.
