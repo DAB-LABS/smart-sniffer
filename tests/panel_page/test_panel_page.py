@@ -3338,3 +3338,145 @@ def test_name_and_meta_are_centred_on_a_tall_header_row(page, width, touch):
     assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
     assert not p.errors, p.errors
     p.shot(f"r4e-tall-row-{width}")
+
+
+# ── v1.3: a machine whose SMART Sniffer App was removed ──────────────────
+
+APP_GONE = "The SMART Sniffer App was removed. This machine is no longer updating. Remove it below."
+HAOS_ID = "01HAOS0000000000000000000A"
+NAS_ID = "01NAS00000000000000000000B"
+MAC_ID_V13 = "01MAC00000000000000000000C"
+AMBER = "rgb(204, 159, 82)"
+LAYOUTS_V13 = {"all": STORAGE_ALL, "machine": {"smart_sniffer.v1.layout": "machine"}}
+
+
+def _ws_log(p):
+    """Every command the page sends on the bridge, by type."""
+    log = []
+
+    def on_request(req):
+        if req.url.endswith("/fake/ws") and req.method == "POST":
+            try:
+                log.append(json.loads(req.post_data or "{}").get("type", ""))
+            except ValueError:
+                pass
+    p.page.on("request", on_request)
+    return log
+
+
+def _control(p, action, entry_id, **extra):
+    _post(p.base, "/fake/control", {"action": action, "entry_id": entry_id, **extra})
+
+
+def _gone_board(page, width, layout):
+    """HAOS (drives), NAS-01 (drive, pool and filesystem cards, one hidden)
+    and STUDIO-MAC (nothing kept: its placeholder card) flagged, then the
+    page loaded."""
+    p = page(width=width, storage=LAYOUTS_V13[layout])
+    if layout == "all":
+        p.frame.locator("article.card").first.wait_for()
+    else:
+        _sections(p).first.wait_for()
+    cards = _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/cards"})["result"]
+    nas = next(m for m in cards["machines"] if m["host"]["id"] == NAS_ID)
+    fs = next(c["card_id"] for c in nas["data"]["filesystem_cards"])
+    _post(p.base, "/fake/ws", {"type": "smart_sniffer/panel/card/hidden", "card_id": fs, "hidden": True})
+    _control(p, "no_view", MAC_ID_V13)
+    for entry_id in (HAOS_ID, NAS_ID, MAC_ID_V13):
+        _control(p, "app_gone", entry_id)
+    _reload(p)
+    p.frame.locator("article.card").first.wait_for()
+    return p, fs
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_machine_whose_app_was_removed_says_so_on_every_card(page, width, layout):
+    p, hidden_fs = _gone_board(page, width, layout)
+    for entry_id, least in ((HAOS_ID, 3), (NAS_ID, 4), (MAC_ID_V13, 1)):
+        cards = p.frame.locator(f"article.card[data-card^='{entry_id}']")
+        assert p.wait(lambda cards=cards, least=least: cards.count() >= least), entry_id
+        for i in range(cards.count()):
+            card = cards.nth(i)
+            foot = card.locator(".c-foot")
+            assert "gone" in foot.get_attribute("class")
+            seen = foot.locator(".seen")
+            assert seen.inner_text().strip() == APP_GONE
+            assert seen.locator("svg.late-g use").get_attribute("href") == "#warn"
+            assert _rgb(seen) == AMBER
+            trash = foot.locator("button.trash")
+            assert trash.count() == 1
+            sb, tb, fb = _box(seen), _box(trash), _box(foot)
+            assert sb["width"] >= fb["width"] - 2  # a line of its own
+            assert tb["y"] >= sb["y"] + sb["height"] - 1  # the icons under it
+            assert "Not answering, and not seen yet." not in card.inner_text()
+        if entry_id == NAS_ID:
+            # The hidden filesystem card shows anyway, its message readable.
+            hidden = p.frame.locator(f'article.card[data-card="{hidden_fs}"]')
+            assert hidden.count() == 1 and "is-hidden" in hidden.get_attribute("class")
+            assert hidden.locator(".c-foot .seen").evaluate("(e) => getComputedStyle(e).opacity") == "1"
+    if layout == "machine":
+        for name in ("HAOS", "NAS-01", "STUDIO-MAC"):
+            sec = _section(p, name)
+            assert "folded" not in sec.get_attribute("class")  # open on load
+            line = sec.locator("p.hh-gone")
+            assert line.inner_text().strip() == APP_GONE and _rgb(line) == AMBER
+            assert APP_GONE in sec.locator("button.hh .sr").inner_text()
+        assert "folded" in _section(p, "BACKUP-PI").get_attribute("class")
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"v130-app-gone-{layout}-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_removed_apps_machine_goes_whole_from_its_trash(page, width):
+    p, _fs = _gone_board(page, width, "all")
+    log = _ws_log(p)
+    card = p.frame.locator(f"article.card[data-card^='{HAOS_ID}']").first
+    trash = card.locator("button.trash")
+    # A double click arms, never removes.
+    trash.dblclick()
+    p.page.wait_for_timeout(700)
+    assert "armed" in trash.get_attribute("class")
+    assert "smart_sniffer/panel/machine/remove" not in log
+    assert trash.get_attribute("aria-label") == "Remove machine? Press again to remove."
+    assert trash.locator(".rm-word").inner_text().strip() == "Remove machine?"
+    assert card.locator("button.rm-ha").count() == 0  # no Remove here
+    assert p.frame.locator("button.rm-ha").count() == 0
+    trash.click()
+    assert p.wait(lambda: p.frame.locator(f"article.card[data-card^='{HAOS_ID}']").count() == 0)
+    assert HAOS_ID not in _state(p.base)["entries"]
+    assert "smart_sniffer/panel/machine/remove" in log
+    assert not [t for t in log if t.endswith("/card/remove")]
+    assert not p.errors, p.errors
+
+
+def test_no_remove_here_on_any_card_of_a_removed_apps_machine(page):
+    p, _fs = _gone_board(page, 1280, "all")
+    cards = p.frame.locator(f"article.card[data-card^='{NAS_ID}']")
+    for i in range(cards.count()):
+        trash = cards.nth(i).locator("button.trash")
+        trash.click()
+        assert cards.nth(i).locator("button.rm-ha").count() == 0
+        assert trash.locator(".rm-word").inner_text().strip() == "Remove machine?"
+        p.page.keyboard.press("Escape")
+    assert not p.errors, p.errors
+
+
+def test_fixed_in_repairs_with_the_page_open_the_machine_leaves(page):
+    p, _fs = _gone_board(page, 1280, "machine")
+    assert _section(p, "HAOS").count() == 1
+    _control(p, "repairs_fix", HAOS_ID)
+    assert p.wait(lambda: _section(p, "HAOS").count() == 0)
+    assert p.frame.locator(f"article.card[data-card^='{HAOS_ID}']").count() == 0
+    assert HAOS_ID not in _state(p.base)["entries"]
+    assert not p.errors, p.errors
+
+
+def test_a_cleared_flag_brings_the_usual_footer_back(page):
+    p, _fs = _gone_board(page, 1280, "all")
+    _control(p, "app_gone", HAOS_ID, gone=False)
+    card = p.frame.locator(f"article.card[data-card^='{HAOS_ID}']").first
+    assert p.wait(lambda: "gone" not in card.locator(".c-foot").get_attribute("class"))
+    assert card.locator("button.trash").count() == 0  # HAOS cards are hidden, never removed
+    assert not p.errors, p.errors

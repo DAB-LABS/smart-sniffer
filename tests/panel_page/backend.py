@@ -37,7 +37,10 @@ tests/fixtures>"}, added to a machine's read), age (v1.2: a machine
 stops answering, its last answer {"seconds": n} ago, optionally with
 its poll interval {"scan_interval": s}), clone (v1.2: {"count": n} more
 copies of the machine's first drive), disable (the entry disabled in Home
-Assistant).
+Assistant), app_gone (v1.3: the machine's SMART Sniffer App removed, as
+app_presence flags it; {"gone": false} clears it), repairs_fix (v1.3: the
+removed App's Repairs fix confirmed, which removes the entry), no_view
+(v1.3: the machine not loaded and never read this run, nothing kept).
 
 + > Replica is the integration's own: its library folders live in the
 test core's config folder (the drop folder in a temporary one), and the
@@ -495,6 +498,30 @@ class Backend:
 
             entry = self.hass.config_entries.async_get_entry(entry_id)
             object.__setattr__(entry, "disabled_by", ConfigEntryDisabler.USER)
+        elif action == "app_gone" and entry_id:
+            from custom_components.smart_sniffer import app_presence  # noqa: PLC0415
+
+            if body.get("gone", True):
+                app_presence._watches(self.hass)[entry_id] = app_presence._Watch(flagged=True)
+            else:
+                app_presence._watches(self.hass).pop(entry_id, None)
+        elif action == "no_view" and entry_id:
+            pd = H.panel_data.panel_data(self.hass)
+            self.hass.data.get("smart_sniffer", {}).pop(entry_id, None)
+            pd._built.pop(entry_id, None)
+            await pd.views.async_remove(entry_id)
+            pd.read_at[entry_id] = H.panel_data.utc_text()
+        elif action == "repairs_fix" and entry_id:
+            from custom_components.smart_sniffer import repairs  # noqa: PLC0415
+
+            flow = await repairs.async_create_fix_flow(
+                self.hass, f"app_removed_{entry_id}", {"entry_id": entry_id})
+            flow.hass = self.hass
+            flow.handler = "smart_sniffer"
+            flow.flow_id = "fix"
+            flow.context = {"issue_id": f"app_removed_{entry_id}"}
+            await flow.async_step_confirm({})
+            return web.json_response({"ok": True})
         elif action == "up" and coord is not None:
             coord.last_update_success = True
             H.panel_data.panel_data(self.hass).read_at[entry_id] = H.panel_data.utc_text()

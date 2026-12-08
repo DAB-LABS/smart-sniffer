@@ -13,6 +13,8 @@ Writes: card/hidden, cards/order, machines/order, card/name (a drive or pool wri
 device's name_by_user; a filesystem card's name is kept in the panel
 Store), machine/name (a panel label), card/remove (the page only, or with
 its device deleted or disabled, or the machine's entry deleted),
+machine/remove (v1.3: a machine whose SMART Sniffer App was removed, its
+entry deleted), settings/set (v1.3: Show in sidebar),
 thresholds/set (the entry's thresholds, applied without a reload),
 machine/password (the entry's reauth flow), agent/add, note/dismiss,
 refresh, net/scan and net/scan/cancel (the + card's block scan).
@@ -42,6 +44,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 
+from . import app_presence
 from .attention import get_thresholds
 from .agent_identity import ENTRY_AGENT_ID, norm_host
 from .const import CONF_TOKEN, DOMAIN
@@ -459,6 +462,18 @@ async def ws_card_remove(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     return answer
 
 
+@_command({"type": "machine/remove", vol.Required("entry_id"): ENTRY_ID})
+async def ws_machine_remove(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """A machine whose SMART Sniffer App was removed (v1.3, app_presence.py):
+    its entry is deleted, every device and entity with it. Refused for any
+    other machine. Open pages hear machine_removed as for any removal."""
+    entry = _entry(hass, msg["entry_id"])
+    if not app_presence.is_flagged(hass, entry.entry_id):
+        raise _Refused("cannot_remove", "Only a machine whose App was removed can be removed here.")
+    await hass.config_entries.async_remove(entry.entry_id)
+    return {"removed": entry.entry_id}
+
+
 async def _ha_remove(hass: HomeAssistant, entry: ConfigEntry, mode: str,
                      target: dict[str, Any], key: str, machine_gone: bool) -> str | None:
     """The Home Assistant side of a removal. None when done, else why not."""
@@ -785,7 +800,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> N
 COMMANDS = (
     ws_info, ws_cards, ws_machine, ws_refresh, ws_agentic, ws_card_file, ws_thresholds_get,
     ws_net_list, ws_net_check, ws_net_scan, ws_net_scan_get, ws_net_scan_cancel, ws_card_hidden, ws_cards_order, ws_machines_order, ws_card_name, ws_machine_name,
-    ws_card_remove, ws_thresholds_set, ws_thresholds_accept, ws_machine_password,
+    ws_card_remove, ws_machine_remove, ws_thresholds_set, ws_thresholds_accept, ws_machine_password,
     ws_agent_add, ws_note_dismiss, ws_subscribe,
 )
 

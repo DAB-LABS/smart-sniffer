@@ -157,6 +157,20 @@
     "agent_update_available": {
       "title": "SMART Sniffer : mise à jour de l'agent disponible sur {hostname} (v{current_version} vers v{latest_version})",
       "description": "L'agent sur **{hostname}** exécute la version **{current_version}**. La version **{latest_version}** est disponible.\n\nCet agent fonctionne toujours avec l'intégration. Pour mettre à jour, ouvrez l'entité **Agent Update** de l'agent sous son appareil : elle affiche la commande d'installation pour cette machine. Home Assistant n'installe pas d'agents. Cet avis disparaît de lui-même une fois que l'agent signale la nouvelle version."
+    },
+    "app_removed": {
+      "title": "Application SMART Sniffer supprimée : {machine}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Application SMART Sniffer supprimée",
+            "description": "L'application SMART Sniffer a été supprimée. La machine {machine} ne se met plus à jour. Supprimez-la de SMART Sniffer."
+          }
+        },
+        "abort": {
+          "already_removed": "Cette machine est déjà supprimée."
+        }
+      }
     }
   },
   "exceptions": {

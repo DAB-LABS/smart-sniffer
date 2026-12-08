@@ -95,6 +95,13 @@ const nvmeUnreadable = (log, k) => {
 const COMPARE_WORDS = { gt: 'alert above', ge: 'alert at', lt: 'alert below' };
 const LONG_PRESS_MS = 450;
 const ARM_MS = 4000; // how long the trash's Remove? waits for its second click
+// A second click this soon after the trash armed is the same double click
+// (v1.3): never a whole machine removed in one gesture.
+const ARM_GUARD_MS = 400;
+// A machine whose SMART Sniffer App was uninstalled (v1.3, the
+// integration's app_presence.py): on its cards' footer, its By machine
+// header and in Repairs.
+const APP_GONE_TEXT = 'The SMART Sniffer App was removed. This machine is no longer updating. Remove it below.';
 const TOAST_MS = 4000; // how long a removal's Home Assistant message shows
 const HA_NAME_FAILED = 'Saved in this app; Home Assistant did not take the name.';
 const enc = encodeURIComponent;
@@ -581,7 +588,10 @@ function cc() {
       this.hostData = hostData;
       this.hosts = hosts;
       this.loaded = true;
-      if (!this.layoutChosen) this.chooseLayout();
+      if (!this.layoutChosen) {
+        this.chooseLayout();
+        this.openGone();
+      }
       this.pruneFolded();
     },
 
@@ -868,8 +878,10 @@ function cc() {
       return cards.map((c, i) => ({ c, i, o: at.has(c.id) ? at.get(c.id) : Infinity }))
         .sort((a, b) => (a.o - b.o) || (a.i - b.i)).map((x) => x.c);
     },
+    // A machine whose App was removed shows its cards even when hidden, so
+    // its message and its trash are always on the page (v1.3).
     get shownCards() {
-      return this.orderedCards.filter((c) => this.showHidden || !this.isHidden(c));
+      return this.orderedCards.filter((c) => this.showHidden || !this.isHidden(c) || this.appGone(c.h));
     },
     isHidden(c) {
       return this.hidden.includes(c.id);
@@ -888,6 +900,7 @@ function cc() {
         stale: this.unanswered(c),
         'stale-2': !!c.h && this.stage(c.h) === 2,
         'is-hidden': this.isHidden(c),
+        'app-gone': this.appGone(c.h),
         'is-replica': this.isReplica(c),
         'drop-gap': !!(this.drag && this.drag.id === c.id),
         open: this.isOpen(c),
@@ -2109,7 +2122,16 @@ function cc() {
       const at = d && Date.parse(d.last_answer);
       return at ? `Not answering for ${this.spanText(this.now + this.skew - at)}` : 'Not answering';
     },
+    // v1.3: the SMART Sniffer App of this machine was uninstalled (the
+    // integration only says so when the Supervisor no longer lists it).
+    appGone(h) {
+      return !!(h && h.app_gone);
+    },
+    appGoneText() {
+      return APP_GONE_TEXT;
+    },
     lastSeen(c) {
+      if (this.appGone(c.h)) return APP_GONE_TEXT;
       let at = null;
       {
         const d = this.hostData[c.h.id];
@@ -2176,26 +2198,43 @@ function cc() {
     haRemoval(c) {
       // A Replica card's trash removes its pick, and its device with it.
       if (this.isReplica(c)) return null;
+      // A machine whose App was removed goes whole (machine/remove, v1.3).
+      if (this.appGone(c.h)) return null;
       if (this.glyph(c).kind !== 'blue') return null;
       const mode = this.ha && this.ha.ha_removal && this.ha.ha_removal[c.id];
       return ['delete', 'disable', 'entry', 'replica'].includes(mode) ? mode : null;
     },
     armedHa(c) {
-      return this.armed(c) && !!this.ui.arm.ha && this.ui.arm.ha !== 'replica';
+      return this.armed(c) && !!this.ui.arm.ha && !['replica', 'machine'].includes(this.ui.arm.ha);
+    },
+    armedMachine(c) {
+      return this.armed(c) && this.ui.arm.ha === 'machine';
     },
     armedLabel(c) {
+      if (this.armedMachine(c)) return 'Remove machine? Press again to remove.';
       const also = this.ui.arm && this.ui.arm.ha === 'replica' ? ' It leaves Home Assistant too.' : '';
       return `${this.removeText(c)} Press again to remove.${also}`;
+    },
+    armedWord(c) {
+      if (this.armedHa(c)) return 'Remove here';
+      return this.armedMachine(c) ? 'Remove machine?' : 'Remove?';
     },
     haRemoveText() {
       const a = this.ui.arm;
       return a && a.ha === 'disable' ? 'Remove here + disable entities' : 'Remove here + delete entities';
     },
     trashClick(c) {
-      if (this.armed(c)) { this.confirmRemove(c, this.ui.arm.ha === 'replica' ? 'replica' : null); return; }
+      if (this.armed(c)) {
+        const mode = this.ui.arm.ha;
+        // The second click of a double click: the machine stays armed.
+        if (mode === 'machine' && Date.now() - this.ui.arm.at < ARM_GUARD_MS) return;
+        this.confirmRemove(c, ['replica', 'machine'].includes(mode) ? mode : null);
+        return;
+      }
       this.disarm();
       this.ui.confirm = null;
-      const arm = { id: c.id, busy: false, timer: null, ha: this.haRemoval(c) };
+      const arm = { id: c.id, busy: false, timer: null, at: Date.now(),
+        ha: this.appGone(c.h) ? 'machine' : this.haRemoval(c) };
       arm.timer = setTimeout(() => { if (this.ui.arm && this.ui.arm.id === c.id && !this.ui.arm.busy) this.disarm(); }, ARM_MS);
       this.ui.arm = arm;
       this.ui.note[`rm:${c.id}`] = '';
@@ -2253,6 +2292,20 @@ function cc() {
       if (!a || a.busy) return;
       clearTimeout(a.timer);
       a.busy = true;
+      if (ha === 'machine') {
+        // The whole machine, its entry with it (v1.3): its App was removed.
+        const rm = await this.ws({ type: 'machine/remove', entry_id: c.h.id });
+        a.busy = false;
+        this.ui.arm = null;
+        if (!rm.ok) {
+          const key = `rm:${c.id}`;
+          this.ui.note[key] = 'It was not removed. Try again.';
+          setTimeout(() => { this.ui.note[key] = ''; }, 5000);
+          return;
+        }
+        this.dropMachine(c.h.id);
+        return;
+      }
       const path = `cards/${enc(c.id)}` + (ha ? `?ha=${enc(ha)}` : '');
       const r = await this.request(path, { method: 'DELETE' });
       a.busy = false;
@@ -2446,7 +2499,8 @@ function cc() {
     machineText(c) {
       const h = c.h;
       const s = this.status(h);
-      if (this.pending(h)) return '';
+      // Its App was removed: the footer says so in place of this (v1.3).
+      if (this.pending(h) || this.appGone(h)) return '';
       if (s === 'disabled') return 'Disabled in Home Assistant.';
       if (s === 'unreachable') return 'Not answering, and not seen yet.';
       if (s === 'reading') return 'Reading its drives.';
@@ -2637,6 +2691,13 @@ function cc() {
       this.folded = kept;
       writeStored(FOLDED_KEY, JSON.stringify(kept));
     },
+    // A machine whose App was removed opens on page load, whatever its
+    // stored fold (v1.3): its message is in its section. Not stored.
+    openGone() {
+      const open = {};
+      this.hosts.forEach((h) => { if (this.appGone(h)) open[h.id] = false; });
+      if (Object.keys(open).length) this.folded = { ...this.folded, ...open };
+    },
     isFolded(h) {
       return this.folded[h.id] !== false;
     },
@@ -2817,7 +2878,8 @@ function cc() {
       if (n.ok) parts.push(`${n.ok} OK`);
       if (n.unknown) parts.push(`${n.unknown} not known`);
       const off = this.stage(h) >= 1 ? `; ${this.offFor(h).toLowerCase()}` : '';
-      return `${this.hhName(h)}: ${parts.join(', ')}${off}`;
+      const gone = this.appGone(h) ? `. ${APP_GONE_TEXT}` : '';
+      return `${this.hhName(h)}: ${parts.join(', ')}${off}${gone}`;
     },
 
     // ── Moving a machine section ────────────────────────────────────

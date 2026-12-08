@@ -119,11 +119,12 @@ def test_every_command_is_admin_only(tmp_path, monkeypatch):
         for command, fields in (("cards", {}), ("info", {}), ("agentic", {}),
                                 ("card/hidden", {"card_id": f"{NAS}|x", "hidden": True}),
                                 ("machine/password", {"entry_id": PI, "password": "x"}),
+                                ("machine/remove", {"entry_id": HAOS}),
                                 ("subscribe", {})):
             with pytest.raises(H.WsError) as err:
                 await H.call(hass, viewer, command, **fields)
             assert err.value.code == "unauthorized", command
-        assert len(H.panel_ws.COMMANDS) == 31
+        assert len(H.panel_ws.COMMANDS) == 32
         for handler in H.panel_ws.COMMANDS:
             assert handler._ws_command.startswith("smart_sniffer/panel/")
     run(tmp_path, body, monkeypatch)
@@ -708,9 +709,9 @@ def test_panel_registered_once_per_run(tmp_path, monkeypatch, new_api):
         url, path, _cache = hass.http.calls[0][1][0]
         assert url == "/smart_sniffer_static" and path.endswith("smart_sniffer/panel")
         assert commands.count("smart_sniffer/info") == 1
-        # The panel's 31, info, and the App's 5 (import, its result and
+        # The panel's 32, info, and the App's 5 (import, its result and
         # thresholds for the App, 2 for the panel's report line).
-        assert len(commands) == 37
+        assert len(commands) == 38
         assert commands.count("smart_sniffer/app/thresholds") == 1
         assert commands.count("smart_sniffer/app/import") == 1
         assert hass.http.views == ["/api/smart_sniffer/replica/upload",

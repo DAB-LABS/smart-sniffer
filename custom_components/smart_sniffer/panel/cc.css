@@ -683,6 +683,15 @@ a.btn.ax-raw { text-decoration: none; }
    health box neutral grey, "Last known" with the time of the last answer,
    its problem rows in grey (history, not live). */
 .seen.late { color: var(--maybe); display: inline-flex; align-items: baseline; gap: 6px; }
+/* A machine whose SMART Sniffer App was removed (v1.3): the message gets
+   the footer's first line to itself, the icons wrap under it at the right,
+   and it stays readable on a hidden card. */
+.c-foot.gone { flex-wrap: wrap; row-gap: 6px; }
+.c-foot.gone .seen { flex: 1 0 100%; font-family: var(--sans); font-size: 0.78rem; line-height: 1.35; }
+.c-foot.gone .seen .late-g { align-self: center; }
+.card.is-hidden.app-gone .c-foot .seen { opacity: 1; }
+.hh-gone { grid-column: 2 / -1; margin: -4px 0 10px; padding: 0 0 0 4px; display: flex; align-items: center; gap: 6px;
+           color: var(--maybe); font-size: 0.78rem; line-height: 1.35; }
 .late-g { min-width: 11px; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none;
           /* On the text's baseline, then raised so its middle is the middle
              of the capitals and digits beside it (about 0.36em high in

@@ -25,6 +25,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from . import app_presence
 from .agent_identity import ENTRY_IDENTITY_KEYS
 from .attention import evaluate_attention, get_thresholds
 from .const import (
@@ -64,6 +65,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     (v0.9). Guarded: whatever happens there, the entries are set up and
     monitored."""
     async_register_services(hass)
+    try:
+        # v1.3: a removed SMART Sniffer App (app_presence.py).
+        app_presence.async_setup(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("SMART Sniffer: the removed App check could not be set up")
     try:
         from .panel_setup import async_setup_panel  # noqa: PLC0415
 
@@ -194,7 +200,11 @@ def _panel_hooks(hass: HomeAssistant, entry: ConfigEntry,
     (v1.2), so after a restart with the machine down the page shows its
     last answer, and the time of it, even if no page was open before.
     "Not answering" is this drive poll failing; the separate health check
-    of the agent never stands in for it."""
+    of the agent never stands in for it.
+
+    A failed poll of the SMART Sniffer App's machine also asks whether the
+    App is still installed (v1.3, app_presence.py); a poll that answered
+    clears that."""
     try:
         pd = panel_data(hass)
         if coordinator.last_update_success:
@@ -205,6 +215,9 @@ def _panel_hooks(hass: HomeAssistant, entry: ConfigEntry,
             if coordinator.last_update_success:
                 pd.read_at[entry.entry_id] = utc_text()
                 keep_view(hass, entry)
+                app_presence.async_clear(hass, entry.entry_id)
+            else:
+                app_presence.async_check_after_failure(hass, entry)
             async_dispatcher_send(hass, SIGNAL_PANEL_UPDATE, entry.entry_id)
 
         def on_health() -> None:
@@ -238,10 +251,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = Store(hass, STORE_VERSION, _store_key(entry.entry_id))
     coordinator = SmartSnifferCoordinator(hass, entry, store, await store.async_load(),
                                           **replica_kw)
-    await coordinator.async_config_entry_first_refresh()
-
-    health_coordinator = AgentHealthCoordinator(hass, entry, **replica_kw)
-    await health_coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+        health_coordinator = AgentHealthCoordinator(hass, entry, **replica_kw)
+        await health_coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady:
+        # v1.3: is the SMART Sniffer App of this machine still installed?
+        # Home Assistant's retry backoff paces the question.
+        app_presence.async_check_after_failure(hass, entry)
+        raise
+    app_presence.async_clear(hass, entry.entry_id)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "coordinator": coordinator,
@@ -367,13 +386,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id)
+        app_presence.async_clear(hass, entry.entry_id)
     return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """The entry is deleted: delete its Device Statistics Store with it,
     dismiss its drives' and pools' notifications, and forget what the panel
-    kept of it (its last view, label, names and order)."""
+    kept of it (its last view, label, names and order). A removed App
+    issue goes with it (v1.3)."""
+    app_presence.async_forget(hass, entry.entry_id)
     await Store(hass, STORE_VERSION, _store_key(entry.entry_id)).async_remove()
     try:
         # Its drives' and pools' notifications go with it (v1.1: removing

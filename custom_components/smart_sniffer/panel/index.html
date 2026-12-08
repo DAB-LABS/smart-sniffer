@@ -150,6 +150,11 @@
         </span>
       </div>
     </template>
+    <!-- v1.3: its SMART Sniffer App was removed. The header says so on a
+         line of its own (the summary above says it to a screen reader). -->
+    <template x-if="g.h && appGone(g.h)">
+      <p class="hh-gone" aria-hidden="true"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg><span x-text="appGoneText()"></span></p>
+    </template>
     <!-- The ghost machine: the last row of By machine, the width of the
          list; it opens the + card here. -->
     <template x-if="g.plus && layout === 'machine' && !add.open">
@@ -438,15 +443,17 @@
         </template>
 
         <div class="c-spacer"></div>
-        <div class="c-foot">
-          <span class="seen" :class="{ late: late(c) }"><template x-if="late(c)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></template><span x-text="lastSeen(c)"></span></span>
+        <!-- A machine whose SMART Sniffer App was removed (v1.3): the amber
+             message on a line of its own, the icons under it. -->
+        <div class="c-foot" :class="{ gone: appGone(c.h) }">
+          <span class="seen" :class="{ late: late(c) || appGone(c.h) }"><template x-if="late(c) || appGone(c.h)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></template><span x-text="lastSeen(c)"></span></span>
           <span class="act-note" x-show="footNote(c)" x-text="footNote(c)"></span>
           <span class="icons">
             <template x-if="canSave(c)"><button class="icon" type="button" aria-label="Save as replica" title="Save as replica" :disabled="!!ui.busy['sv:' + c.id]" @click="saveReplica(c)"><svg aria-hidden="true" width="16" height="16"><use href="#replica-save"/></svg></button></template>
             <template x-if="canDownload(c)"><button class="icon" type="button" aria-label="Download as a file" title="Download as a file" @click="download(c)"><svg aria-hidden="true" width="16" height="16"><use href="#download"/></svg></button></template>
             <template x-if="canHide(c) && !isHidden(c)"><button class="icon" type="button" aria-label="Hide this card" title="Hide this card" @click="setHidden(c, true)"><svg aria-hidden="true" width="16" height="16"><use href="#eye"/></svg></button></template>
             <template x-if="canHide(c) && isHidden(c)"><button class="icon" type="button" aria-label="Hidden. Show this card again" title="Hidden, click to show it again" @click="setHidden(c, false)"><svg aria-hidden="true" width="16" height="16"><use href="#eye-shut"/></svg></button></template>
-            <template x-if="canRemove(c)"><span class="rm-set" :class="{ pair: armedHa(c) }" :role="armedHa(c) ? 'group' : null" :aria-label="armedHa(c) ? removeText(c) : null" @pointerleave="$event.pointerType === 'mouse' && disarm(c)" @focusout="rmFocusOut(c, $event)" @keydown.escape="disarm(c)"><span class="rm-pair"><template x-if="armedHa(c)"><button class="icon armed rm-ha" type="button" :disabled="ui.arm.busy" @click="confirmRemove(c, ui.arm.ha)" x-text="haRemoveText()"></button></template><button class="icon trash" :class="{ armed: armed(c) }" type="button" :aria-label="armedHa(c) ? 'Remove here, from this page only' : armed(c) ? armedLabel(c) : 'Remove this card'" :title="armed(c) ? '' : 'Remove'" :disabled="armed(c) && ui.arm.busy" @click="trashClick(c)"><svg aria-hidden="true" width="16" height="16"><use href="#trash"/></svg><span class="rm-word" x-text="armedHa(c) ? 'Remove here' : 'Remove?'">Remove?</span></button></span></span></template>
+            <template x-if="canRemove(c)"><span class="rm-set" :class="{ pair: armedHa(c) }" :role="armedHa(c) ? 'group' : null" :aria-label="armedHa(c) ? removeText(c) : null" @pointerleave="$event.pointerType === 'mouse' && disarm(c)" @focusout="rmFocusOut(c, $event)" @keydown.escape="disarm(c)"><span class="rm-pair"><template x-if="armedHa(c)"><button class="icon armed rm-ha" type="button" :disabled="ui.arm.busy" @click="confirmRemove(c, ui.arm.ha)" x-text="haRemoveText()"></button></template><button class="icon trash" :class="{ armed: armed(c) }" type="button" :aria-label="armedHa(c) ? 'Remove here, from this page only' : armed(c) ? armedLabel(c) : 'Remove this card'" :title="armed(c) ? '' : 'Remove'" :disabled="armed(c) && ui.arm.busy" @click="trashClick(c)"><svg aria-hidden="true" width="16" height="16"><use href="#trash"/></svg><span class="rm-word" x-text="armedWord(c)">Remove?</span></button></span></span></template>
           </span>
         </div>
       </article>

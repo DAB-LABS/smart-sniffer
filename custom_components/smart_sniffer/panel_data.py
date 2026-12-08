@@ -32,6 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from . import app_presence
 from .agent_identity import ENTRY_AGENT_MOCK
 from .attention import get_thresholds
 from .const import CONF_SCAN_INTERVAL, CONF_TOKEN, DEFAULT_SCAN_INTERVAL, DOMAIN, FILESYSTEMS_KEY, POOLS_KEY
@@ -62,8 +63,8 @@ VERSION: str = json.loads((Path(__file__).parent / "manifest.json").read_text())
 # The + card's Replica area and the Replica machine (replica.py).
 REPLICA_ENABLED = True
 
-# The HA App's slug in the Supervisor's app list.
-APP_SLUG_SUFFIX = "_smart_sniffer_agent"
+# The HA App's slug in the Supervisor's app list (app_presence.py).
+APP_SLUG_SUFFIX = app_presence.APP_SLUG_SUFFIX
 
 
 # A machine that stopped answering (v1.2). The page counts from its last
@@ -170,6 +171,9 @@ def status(hass: HomeAssistant, entry: ConfigEntry) -> str:
 def host_object(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """The machine, as the page's host: no password, only whether it has one."""
     kind = entry_kind(entry)
+    # v1.3: the SMART Sniffer App of this machine was uninstalled
+    # (app_presence.py); its machine can then be removed.
+    gone = app_presence.is_flagged(hass, entry.entry_id)
     # The Replica machine has no address (source.py): "" and None.
     port = agent_port(entry.data)
     address = agent_address(entry.data) or ""
@@ -181,7 +185,8 @@ def host_object(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "kind": kind,
         "label": entry_host(entry.data, entry.title, entry.source) or address,
         "fixed": kind in ("haos", "replica"),
-        "removable": kind != "haos",
+        "removable": kind != "haos" or gone,
+        "app_gone": gone,
         "entry_state": str(getattr(entry.state, "value", entry.state)),
         "disabled": entry.disabled_by is not None,
         "title": entry.title,
@@ -367,10 +372,14 @@ async def async_machine(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, An
     if removed and card_list(response) and not card_list(shown):
         return None
     target = ha_target(hass, entry)
+    host = host_object(hass, entry)
+    # A machine whose App was removed is removed whole (machine/remove):
+    # no card offers to disable or delete in Home Assistant.
+    removal = {} if host["app_gone"] else ha_removals(entry.entry_id, target, response, removed)
     return {
-        "host": host_object(hass, entry),
+        "host": host,
         "data": shown,
-        "ha": {"target": target, "removal": ha_removals(entry.entry_id, target, response, removed)},
+        "ha": {"target": target, "removal": removal},
     }
 
 
@@ -396,26 +405,16 @@ def is_hassio(hass: HomeAssistant) -> bool:
 
 
 def app_info(hass: HomeAssistant) -> dict[str, Any] | None:
-    """The SMART Sniffer App in the Supervisor's app list: {slug, state}; {}
-    when the list has no such app; None when there is no list (Container,
-    Core) or it is not known yet."""
-    if not is_hassio(hass):
+    """The SMART Sniffer App in the Supervisor's list of installed Apps:
+    {slug, state}; {} when the list has no such App; None when there is no
+    list (Container, Core) or it is not known yet. The same read as the
+    removed App check (v1.3, app_presence.installed_apps), so both agree."""
+    apps = app_presence.installed_apps(hass)
+    if apps is None:
         return None
-    try:
-        from homeassistant.components.hassio import get_addons_info  # noqa: PLC0415
-    except ImportError:
-        return None
-    try:
-        addons = get_addons_info(hass)
-    except Exception:  # noqa: BLE001 - HassioNotReadyError and the like
-        return None
-    if not isinstance(addons, dict):
-        return None
-    for slug, info in addons.items():
-        if isinstance(slug, str) and slug.endswith(APP_SLUG_SUFFIX) and (
-                slug.split("_", 1)[0] == "local" or len(slug.split("_", 1)[0]) == 8):
-            state = (info or {}).get("state") if isinstance(info, dict) else None
-            return {"slug": slug, "state": state}
+    for app in apps:
+        if app_presence.is_app_slug(app["slug"]):
+            return {"slug": app["slug"], "state": app.get("state")}
     return {}
 
 

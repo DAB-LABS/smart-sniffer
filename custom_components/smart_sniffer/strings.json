@@ -157,6 +157,20 @@
     "agent_update_available": {
       "title": "SMART Sniffer: agent update available on {hostname} (v{current_version} to v{latest_version})",
       "description": "The agent on **{hostname}** runs version **{current_version}**. Version **{latest_version}** is available.\n\nThis agent still works with the integration. To update, open the agent's **Agent Update** entity under its device: it shows the install command for that machine. Home Assistant does not install agents. This notice clears by itself once the agent reports the new version."
+    },
+    "app_removed": {
+      "title": "SMART Sniffer App removed: {machine}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "SMART Sniffer App removed",
+            "description": "The SMART Sniffer App was removed. {machine} is no longer updating. Remove it from SMART Sniffer."
+          }
+        },
+        "abort": {
+          "already_removed": "This machine is already removed."
+        }
+      }
     }
   },
   "exceptions": {
