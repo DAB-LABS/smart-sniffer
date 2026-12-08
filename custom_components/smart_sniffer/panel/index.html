@@ -475,9 +475,10 @@
     </template>
 
     <!-- The Replicas section's last card, open: Add a replica, which opens
-         the + card on its Replica area. -->
-    <template x-if="g.h && g.h.kind === 'replica' && !add.open">
-      <button class="card ghost ghost-rep" type="button" aria-expanded="false" @click="openAdd('replica')">
+         the Replica pop-up (v1.3: the Replica area alone, no network
+         scan). Hidden while the + card or the pop-up is open. -->
+    <template x-if="g.h && g.h.kind === 'replica' && !add.open && !add.replicaOpen">
+      <button class="card ghost ghost-rep" type="button" aria-haspopup="dialog" aria-expanded="false" @click="openReplica()">
         <span class="plus" aria-hidden="true">+</span>
         <span class="ghost-sub">Add a replica</span>
       </button>
@@ -538,6 +539,9 @@
         </section>
         </div>
 
+        <!-- The Replica area. The Replica pop-up (Add a replica, v1.3) has a
+             second copy of it, driven by the same state and methods: only
+             one of the two is ever open. Change both together. -->
         <template x-if="info && info.replica"><section class="area area-replica" aria-label="Replica">
           <h4>Replica</h4>
           <p class="area-help rep-lead">Test drives for trying alerts and automations. They appear under one Replica machine.</p>
@@ -574,6 +578,42 @@
   </template>
   </div>
   <div id="drag-layer" x-ignore aria-hidden="true"></div>
+
+  <!-- Add a replica (v1.3): the Replica area alone, in a pop-up of its own
+       over the page, with no network scan. Its own top-level template, so
+       no folded section or moved card can hide or shift it. The backdrop
+       takes every click, so nothing under it opens meanwhile. The Replica
+       area is the + card's, copied (see there). -->
+  <template x-if="add.replicaOpen">
+    <div class="rep-modal" @keydown.escape.stop.prevent="closeReplica(true)">
+      <div class="rep-backdrop" aria-hidden="true" @click="closeReplica(true)"></div>
+      <div class="rep-dialog" role="dialog" aria-modal="true" aria-labelledby="rep-dialog-title" @keydown.tab="trapReplica($event)">
+        <div class="add-head"><button class="plus-close" type="button" aria-label="Close" title="Close" @click="closeReplica(true)">+</button><h3 id="rep-dialog-title">Add a replica</h3></div>
+        <section class="area area-replica" aria-label="Replica">
+          <p class="area-help rep-lead">Test drives for trying alerts and automations. They appear under one Replica machine.</p>
+          <template x-for="g in repGroups" :key="g.key">
+            <div class="rep-group">
+              <p class="rep-gh" x-text="g.title"></p>
+              <div class="replica-pick" role="group" :aria-label="g.title">
+                <template x-for="f in g.files" :key="f.id">
+                  <div class="rep-row" :data-file="f.id">
+                    <label :class="{ on: add.repTicks[f.id], off: !repTickable(f) }" :title="f.valid ? f.description : f.error"><input class="tick" type="checkbox" :checked="!!add.repTicks[f.id]" :disabled="!repTickable(f)" @change="add.repTicks[f.id] = $event.target.checked"><span class="rep-name" x-text="f.name"></span><span class="rep-kind" x-text="repKind(f)"></span></label>
+                    <template x-if="canDeleteFile(f)"><button class="icon trash rep-del" :class="{ armed: repArmed(f) }" type="button" :aria-label="repArmed(f) ? 'Delete ' + f.name + '? Click again to delete it' : 'Delete ' + f.name" :title="repArmed(f) ? '' : 'Delete this file'" :disabled="repArmed(f) && add.repDel.busy" @click="repTrash(f)" @pointerleave="$event.pointerType === 'mouse' && repDisarm(f)" @blur="repDisarm(f)" @keydown.escape="repDisarm(f)"><svg aria-hidden="true" width="16" height="16"><use href="#trash"/></svg><span class="rm-word">Delete?</span></button></template>
+                  </div>
+                </template>
+                <template x-if="add.repDel && add.repDel.err && g.files.some((f) => f.id === add.repDel.id)">
+                  <p class="rep-ask-err" role="alert" x-text="add.repDel.err"></p>
+                </template>
+              </div>
+            </div>
+          </template>
+          <template x-if="repAtCap"><p class="area-help rep-cap">The Replica holds up to 12 drives and 4 pools.</p></template>
+          <div class="replica-up"><span x-text="folderText"></span><button class="btn btn-sm" type="button" :disabled="!folderOk || add.uploading" @click="$refs.upfileRep.click()">Choose file</button><span class="ext">.json</span><input type="file" accept=".json,application/json" hidden aria-label="Upload a replica" x-ref="upfileRep" @change="upload($event)"><span class="up-msg" x-show="add.upMsg" x-text="add.upMsg" role="alert"></span></div>
+        </section>
+        <div class="add-foot"><template x-if="add.err"><span class="add-err" role="alert" x-text="add.err"></span></template><button class="btn btn-primary" type="button" :disabled="!tickedFiles.length || add.busy" @click="addReplicas()" x-text="add.busy ? 'Adding' : (tickedFiles.length ? 'Add ' + tickedFiles.length : 'Add')"></button></div>
+      </div>
+    </div>
+  </template>
 
   <footer class="app-foot">
     <a href="#agentic-access" title="All drive data as JSON, for an AI assistant or a script" @click.prevent="openAgentic()">Agentic access</a>

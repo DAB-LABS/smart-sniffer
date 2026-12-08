@@ -2820,11 +2820,12 @@ def test_replicas_section_starts_last_moves_like_a_machine_and_adds_a_replica(pa
     assert cards.last.get_attribute("class").split() == ["card", "ghost", "ghost-rep"]
     assert ghost.inner_text().replace("\n", " ").strip() == "+ Add a replica"
     p.shot("r3-replicas-open")
+    # v1.3: it opens the Replica pop-up, not the + card.
     ghost.click()
-    area = p.frame.locator(".ghost-open .area-replica")
-    area.wait_for()
-    assert p.wait(lambda: area.evaluate("(a) => a.contains(document.activeElement)"))
-    assert p.wait(lambda: 0 <= _box(area)["y"] < 900)
+    dialog = p.frame.locator(".rep-dialog[role='dialog']")
+    dialog.wait_for()
+    assert p.wait(lambda: dialog.evaluate("(a) => a.contains(document.activeElement)"))
+    assert p.frame.locator(".ghost-open").count() == 0
     assert rep.locator("button.card.ghost-rep").count() == 0
     assert not p.errors, p.errors
 
@@ -3587,4 +3588,131 @@ def test_a_read_only_store_disables_the_switch(page):
     assert pop.locator("input[role='switch']").is_disabled()
     assert pop.locator("input[role='switch']").is_checked()
     assert "saved by a newer SMART Sniffer" in pop.locator(".set-note").inner_text()
+    assert not p.errors, p.errors
+
+
+# ── v1.3: Add a replica opens a Replica pop-up ───────────────────────────
+
+
+def _replica_pop(page, width):
+    p = page("replica", width=width, storage={"smart_sniffer.v1.layout": "machine"})
+    _sections(p).first.wait_for()
+    rep = _section(p, "REPLICAS")
+    rep.locator("button.hh").click()
+    ghost = rep.locator("button.card.ghost-rep")
+    ghost.wait_for()
+    return p, rep, ghost
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_add_a_replica_opens_a_replica_pop_up_with_no_scan(page, width):
+    p, rep, ghost = _replica_pop(page, width)
+    log = _ws_log(p)
+    ghost.click()
+    dialog = p.frame.locator(".rep-dialog[role='dialog']")
+    dialog.wait_for()
+    assert dialog.get_attribute("aria-modal") == "true"
+    assert dialog.locator("#rep-dialog-title").inner_text().strip() == "Add a replica"
+    assert p.frame.locator("#rep-dialog-title").count() == 1
+    assert dialog.locator(".area-replica .replica-pick label").first.is_visible()
+    assert "Shipped with SMART Sniffer" in dialog.inner_text()
+    assert p.wait(lambda: dialog.evaluate("(d) => d.contains(document.activeElement)"))
+    # The Replica area alone: no Network, no Add by hand, nothing listed
+    # or scanned on the network.
+    assert dialog.locator(".area-net").count() == 0
+    assert p.frame.locator(".ghost-open").count() == 0
+    p.page.wait_for_timeout(600)
+    assert "smart_sniffer/panel/replica/library" in log
+    assert not [t for t in log if "/net/" in t], log
+    # Centred at 1280, near the full width at 390; the backdrop covers the page.
+    box = _box(dialog)
+    if width == 1280:
+        assert abs(box["x"] + box["width"] / 2 - 640) <= 2 and box["width"] <= 562
+    else:
+        assert box["width"] >= width - 32 and box["x"] >= 0 and box["x"] + box["width"] <= width
+    back = _box(p.frame.locator(".rep-backdrop"))
+    assert back["width"] >= width - 1 and back["height"] >= 800
+    # The full + flow's ghost stays in both layouts while it is open.
+    assert p.frame.locator("section.plus-row button.mrow-ghost").count() == 1
+    p.doc.evaluate("Alpine.$data(document.body).setLayout('all')")
+    assert p.wait(lambda: p.frame.locator("button.card.ghost").count() == 1)
+    assert dialog.is_visible()
+    p.doc.evaluate("Alpine.$data(document.body).setLayout('machine')")
+    p.shot(f"v130-replica-pop-{width}")
+    # Tab stays inside.
+    for _ in range(40):
+        p.page.keyboard.press("Tab")
+        assert dialog.evaluate("(d) => d.contains(document.activeElement)")
+    # Esc closes it; the keyboard is back on Add a replica.
+    p.page.keyboard.press("Escape")
+    assert p.wait(lambda: dialog.count() == 0)
+    assert p.wait(lambda: ghost.evaluate("(g) => document.activeElement === g"))
+    assert not p.errors, p.errors
+
+
+def test_the_backdrop_takes_clicks_and_the_close_button_closes(page):
+    p, rep, ghost = _replica_pop(page, 1280)
+    ghost.click()
+    dialog = p.frame.locator(".rep-dialog")
+    dialog.wait_for()
+    # A click where the ghost machine row is: the backdrop takes it.
+    row = _box(p.frame.locator("section.plus-row button.mrow-ghost"))
+    p.page.mouse.click(row["x"] + 10, min(row["y"] + 10, 890))
+    assert p.wait(lambda: dialog.count() == 0)
+    assert p.frame.locator(".ghost-open").count() == 0
+    rep.locator("button.card.ghost-rep").click()
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Close").click()
+    assert p.wait(lambda: dialog.count() == 0)
+    assert p.wait(lambda: rep.locator("button.card.ghost-rep").evaluate("(g) => document.activeElement === g"))
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_add_a_file_from_the_replica_pop_up(page, width):
+    p, rep, ghost = _replica_pop(page, width)
+    before = p.frame.locator(".pill-ghost").count()
+    ghost.click()
+    dialog = p.frame.locator(".rep-dialog")
+    row = dialog.locator(".rep-row", has_text="SATA HDD, reallocated sectors").first
+    row.wait_for()
+    row.locator("input").check()
+    dialog.get_by_role("button", name="Add 1").click()
+    assert p.wait(lambda: dialog.count() == 0)
+    assert p.wait(lambda: p.frame.locator(".pill-ghost").count() == before + 1)
+    assert "Attention" in p.card("SATA HDD, reallocated sectors").inner_text()
+    assert p.wait(lambda: rep.locator("button.card.ghost-rep").evaluate("(g) => document.activeElement === g"))
+    assert not p.errors, p.errors
+
+
+def test_the_replica_pop_up_says_when_the_replica_is_full(page):
+    p, rep, ghost = _replica_pop(page, 1280)
+    _post(p.base, "/fake/control", {"action": "fill"})
+    ghost.click()
+    dialog = p.frame.locator(".rep-dialog")
+    cap = dialog.locator(".rep-cap")
+    cap.wait_for()
+    assert cap.inner_text().strip() == "The Replica holds up to 12 drives and 4 pools."
+    row = dialog.locator(".rep-row", has_text="SATA HDD, healthy").first
+    assert row.locator("input").is_disabled()
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_full_plus_flow_still_lists_and_scans(page, width, layout):
+    p = page("replica", width=width, storage=LAYOUTS_V13[layout])
+    log = _ws_log(p)
+    if layout == "machine":
+        _sections(p).first.wait_for()
+        p.frame.locator("section.plus-row button.mrow-ghost").click()
+    else:
+        p.frame.locator("button.card.ghost").click()
+    p.frame.locator(".ghost-open .area-net").wait_for()
+    p.frame.locator(".ghost-open .area-replica .replica-pick label").first.wait_for()
+    assert p.wait(lambda: "smart_sniffer/panel/net/list" in log)
+    assert p.wait(lambda: "smart_sniffer/panel/net/scan" in log)
+    assert p.frame.locator(".rep-dialog").count() == 0
+    # The Replica pop-up cannot open meanwhile: its ghost is not there.
+    assert p.frame.locator("button.card.ghost-rep").count() == 0
     assert not p.errors, p.errors

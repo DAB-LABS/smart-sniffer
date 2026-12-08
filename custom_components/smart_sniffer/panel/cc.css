@@ -461,6 +461,12 @@ table.attrs .raw-in:focus { background: #000; color: var(--paper); border-radius
 .card.ghost-open { grid-column: 1 / -1; border: 1.5px dashed var(--grey); padding: 8px 14px 12px; display: grid; gap: 10px;
                    container: addcard / inline-size; }
 .card.ghost-open.wide { grid-column: auto / span 2; }
+/* Add a replica (v1.3): the Replica area alone in a pop-up over the page,
+   centred, near the full width on a phone. The backdrop takes every click. */
+.rep-modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px 12px; }
+.rep-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.72); }
+.rep-dialog { position: relative; width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain;
+              background: var(--ink); border: 1.5px dashed var(--grey); padding: 8px 14px 12px; display: grid; gap: 10px; }
 .add-body, .add-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; min-width: 0; }
 @container addcard (min-width: 620px) {
   .add-body { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }

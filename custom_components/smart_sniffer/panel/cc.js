@@ -401,6 +401,9 @@ function cc() {
       ticks: {}, manualHost: '', manualPort: '9099', manualRows: [], checkMsg: null, checking: false,
       repTicks: {}, upMsg: '', uploading: false, busy: false, err: '', found: [], listed: false,
       network: null, repDel: null, reach: {}, rowMsg: {},
+      // v1.3: the Replica pop-up (Add a replica) is open; open apart from
+      // the full + card (open), never both at once.
+      replicaOpen: false,
     },
 
     // ── Start and timers ────────────────────────────────────────────
@@ -3080,9 +3083,11 @@ function cc() {
     // new ones ticked; then the block around Home Assistant is scanned, as
     // the HA App 0.3.1 did. The Add area is scrolled into view and the
     // keyboard is in its first field.
-    // area 'replica' (the Replicas section's Add a replica, v1.2): its
-    // Replica area is the one scrolled to, with the keyboard in it.
+    // area 'replica' (v1.2): its Replica area is the one scrolled to, with
+    // the keyboard in it. Add a replica opens the Replica pop-up instead
+    // (v1.3, openReplica).
     async openAdd(area) {
+      if (this.add.replicaOpen) this.closeReplica(false);
       this.add.open = true;
       this.add.listed = false;
       this.showAdd(area);
@@ -3095,6 +3100,61 @@ function cc() {
       this.add.listed = true;
       if (!this.add.block) this.add.block = this.defaultBlock();
       if (this.add.block && !this.add.scan) this.scan();
+    },
+    // ── Add a replica (v1.3) ───────────────────────────────────────
+    // The Replicas section's Add a replica: the Replica area alone, in a
+    // pop-up over the page. The replica library is read; nothing on the
+    // network is listed or scanned. It cannot open while the + card is
+    // open (its ghost is not there then).
+    openReplica() {
+      if (this.add.open || this.add.replicaOpen) return;
+      Object.assign(this.add, { replicaOpen: true, repTicks: {}, upMsg: '', repDel: null, err: '' });
+      this.loadReplicas();
+      this.$nextTick(() => {
+        const box = document.querySelector('.rep-dialog');
+        const first = box && (box.querySelector('.replica-pick input:not([disabled])')
+          || box.querySelector('button.plus-close'));
+        if (first) first.focus({ preventScroll: true });
+      });
+    },
+    // Closed with Esc, its close button, the backdrop or after Add: the
+    // keyboard goes back to Add a replica (refocus), once Alpine has drawn
+    // it again.
+    closeReplica(refocus) {
+      if (!this.add.replicaOpen) return;
+      Object.assign(this.add, { replicaOpen: false, repTicks: {}, upMsg: '', repDel: null, err: '' });
+      if (!refocus) return;
+      this.$nextTick(() => {
+        const ghost = document.querySelector('.ghost-rep');
+        if (ghost) ghost.focus();
+      });
+    },
+    // Tab and Shift+Tab stay in the pop-up.
+    trapReplica(e) {
+      const box = e.currentTarget;
+      const items = [...box.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => !el.disabled && !el.hidden && el.type !== 'file' && el.getClientRects().length);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    },
+    // Add: the ticked files into the Replica machine, as the + card's Add.
+    async addReplicas() {
+      const files = this.tickedFiles;
+      if (!files.length || this.add.busy) return;
+      this.add.busy = true;
+      this.add.err = '';
+      const rr = await this.ws({ type: 'replica/add', file_ids: files });
+      this.add.busy = false;
+      if (!rr.ok) {
+        this.add.err = REPLICA_MSG[rr.data && rr.data.error] || 'The replicas were not added. Try again.';
+        return;
+      }
+      this.replicaFiles = null;
+      this.closeReplica(true);
+      this.loadAll();
     },
     showAdd(where) {
       this.$nextTick(() => {
