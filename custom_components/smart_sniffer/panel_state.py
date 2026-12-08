@@ -1,14 +1,19 @@
 """What the SMART Sniffer panel keeps between runs (v0.9).
 
 Two kinds of Home Assistant Store, both loaded lazily, the first time the
-panel needs them, never during setup:
+panel needs them. The one exception: the panel's own setup reads the
+panel Store once (v1.3), through this one PanelState, for Show in sidebar
+(panel_setup.py). Entry setup never loads either.
 
 - The panel Store (``smart_sniffer.panel``), one for the whole integration
   and shared by every admin: machine labels, filesystem card names, hidden
   cards, the card order, cards removed from the page with the trash, the
-  notes a user dismissed and (minor 2, v1.2) the order of the machine
-  sections in the By machine layout. Drive and pool names are not here: they are the
-  devices' own ``name_by_user`` in Home Assistant.
+  notes a user dismissed, (minor 2, v1.2) the order of the machine
+  sections in the By machine layout and (minor 3, v1.3) whether the panel
+  shows in the sidebar. A 1.2 build keeps show_in_sidebar as an unknown
+  key and shows the panel; back on 1.3 the setting applies again. Drive
+  and pool names are not here: they are the devices' own ``name_by_user``
+  in Home Assistant.
 - One view Store per config entry (``smart_sniffer.view.<entry_id>``): the
   machine's last good read as the panel drew it, so a machine that does not
   answer (or wants its password) still shows its cards, marked stale, with
@@ -37,7 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_STORE_KEY = "smart_sniffer.panel"
 PANEL_STORE_VERSION = 1
-PANEL_STORE_MINOR = 2  # 2 (v1.2): machine_order
+PANEL_STORE_MINOR = 3  # 2 (v1.2): machine_order; 3 (v1.3): show_in_sidebar
 PANEL_SAVE_DELAY = 5  # seconds
 
 VIEW_STORE_PREFIX = "smart_sniffer.view"
@@ -66,6 +71,8 @@ def empty_panel_state() -> dict[str, Any]:
         # until someone moves a machine (the page then orders machines by
         # where their first card sits in the card order).
         "machine_order": [],
+        # v1.3: the panel in the sidebar, for every user.
+        "show_in_sidebar": True,
     }
 
 

@@ -96,8 +96,10 @@ class Page:
     """The shell page and the panel's frame inside it."""
 
     def __init__(self, browser, base, scenario="board", width=1280, shell="", height=900, touch=False,
-                 storage=STORAGE_ALL, no_storage=False, clock_ahead_ms=0):
-        _post(base, "/fake/reset", {"scenario": scenario})
+                 storage=STORAGE_ALL, no_storage=False, clock_ahead_ms=0, reset=True):
+        # reset False (v1.3): a second page on the same board.
+        if reset:
+            _post(base, "/fake/reset", {"scenario": scenario})
         self.base = base
         self.errors: list[str] = []
         # touch: a phone (a touch screen that cannot hover).
@@ -3479,4 +3481,110 @@ def test_a_cleared_flag_brings_the_usual_footer_back(page):
     card = p.frame.locator(f"article.card[data-card^='{HAOS_ID}']").first
     assert p.wait(lambda: "gone" not in card.locator(".c-foot").get_attribute("class"))
     assert card.locator("button.trash").count() == 0  # HAOS cards are hidden, never removed
+    assert not p.errors, p.errors
+
+
+# ── v1.3: Settings, Show in sidebar ──────────────────────────────────────
+
+SIDEBAR_HELP = ("Off hides SMART Sniffer from the sidebar for everyone. Monitoring and notifications "
+                "keep running. Open it from a SMART Sniffer agent device (Visit) or at /smart-sniffer.")
+
+
+def _panels(base):
+    with urllib.request.urlopen(base + "/fake/panels", timeout=10) as resp:
+        return json.loads(resp.read())
+
+
+def _mark(p):
+    """How many times the shell has rebuilt the panel so far."""
+    p.v130_rebuilds = p.page.evaluate("window.panelRebuilds")
+
+
+def _reloaded(p):
+    """The shell rebuilt the panel since _mark, and the new page has drawn."""
+    if p.page.evaluate("window.panelRebuilds") <= p.v130_rebuilds:
+        return False
+    try:
+        return p.frame.locator("header .versions b").inner_text(timeout=500).strip() != ""
+    except Exception:  # noqa: BLE001 - the frame is between two loads
+        return False
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_settings_gear_beside_refresh_holds_one_switch(page, width):
+    p = page(width=width)
+    tools = p.frame.locator(".head-tools")
+    gear = tools.locator("button.gear-btn")
+    refresh = tools.get_by_role("button", name="Refresh")
+    assert gear.get_attribute("aria-label") == "Settings"
+    gb, rb = _box(gear), _box(refresh)
+    assert abs(gb["y"] - rb["y"]) < 4 and 0 <= gb["x"] - (rb["x"] + rb["width"]) <= 12
+    gear.click()
+    pop = p.frame.locator(".set-pop[role='dialog']")
+    pop.wait_for()
+    sw = pop.locator("input[role='switch']")
+    assert sw.is_checked() and not sw.is_disabled()
+    assert pop.locator(".sw-label").inner_text().strip() == "Show in sidebar"
+    assert pop.locator(".set-help").inner_text().strip() == SIDEBAR_HELP
+    assert p.wait(lambda: sw.evaluate("(e) => document.activeElement === e"))
+    box = _box(pop)
+    assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    p.shot(f"v130-settings-{width}")
+    p.page.keyboard.press("Escape")
+    assert p.wait(lambda: pop.count() == 0)
+    assert p.wait(lambda: gear.evaluate("(e) => document.activeElement === e"))
+    assert gear.get_attribute("aria-expanded") == "false"
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_show_in_sidebar_off_reloads_and_comes_back_with_settings_open(page, width):
+    p = page(width=width)
+    q = page(width=width, reset=False)
+    _mark(p)
+    _mark(q)
+    log = _ws_log(p)
+    assert _panels(p.base)["title"] == "SMART Sniffer"
+    p.frame.locator("button.gear-btn").click()
+    p.frame.locator(".set-pop input[role='switch']").uncheck()
+    # Every open page reloads; this one opens Settings again, saved.
+    assert p.wait(lambda: _reloaded(p), timeout=12), (_panels(p.base), p.errors, log)
+    pop = p.frame.locator(".set-pop[role='dialog']")
+    pop.wait_for()
+    assert pop.locator(".set-saved").inner_text().strip() == "Saved. The sidebar has changed."
+    assert not pop.locator("input[role='switch']").is_checked()
+    assert _panels(p.base)["title"] is None
+    assert "smart_sniffer/panel/settings/set" in log
+    p.shot(f"v130-settings-saved-{width}")
+    # The other page just reloads.
+    assert q.wait(lambda: _reloaded(q), timeout=12)
+    q.frame.locator("article.card").first.wait_for()
+    assert q.frame.locator(".set-pop").count() == 0
+    # And on again from there.
+    q.frame.locator("button.gear-btn").click()
+    _mark(q)
+    q.frame.locator(".set-pop input[role='switch']").check()
+    assert q.wait(lambda: _reloaded(q), timeout=12)
+    assert q.frame.locator(".set-pop .set-saved").inner_text().strip() == "Saved. The sidebar has changed."
+    assert q.frame.locator(".set-pop input[role='switch']").is_checked()
+    assert _panels(p.base)["title"] == "SMART Sniffer"
+    # The mark is one-shot: a later reload does not open Settings.
+    _reload(p)
+    p.frame.locator("article.card").first.wait_for()
+    assert p.frame.locator(".set-pop").count() == 0
+    assert not p.errors, p.errors
+    assert not q.errors, q.errors
+
+
+def test_a_read_only_store_disables_the_switch(page):
+    p = page()
+    _post(p.base, "/fake/control", {"action": "read_only"})
+    _reload(p)
+    p.frame.locator("button.gear-btn").click()
+    pop = p.frame.locator(".set-pop[role='dialog']")
+    pop.wait_for()
+    assert pop.locator("input[role='switch']").is_disabled()
+    assert pop.locator("input[role='switch']").is_checked()
+    assert "saved by a newer SMART Sniffer" in pop.locator(".set-note").inner_text()
     assert not p.errors, p.errors

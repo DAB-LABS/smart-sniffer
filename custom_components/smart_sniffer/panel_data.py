@@ -458,6 +458,9 @@ def page_info(hass: HomeAssistant) -> dict[str, Any]:
         "replica_caps": {"drives": 12, "pools": 4},
         "read_only": pd.state.read_only,
         "app_import": _import_report(hass),
+        # v1.3: the panel in the sidebar (shown when the Store is read only).
+        "show_in_sidebar": pd.state.read_only
+        or pd.state.data.get("show_in_sidebar", True) is not False,
     }
 
 

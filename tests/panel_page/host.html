@@ -79,6 +79,27 @@
   }
   parent.appendChild(el);
   window.panelEl = el;
+  // v1.3: Home Assistant rebuilds an open custom panel when its
+  // registration changes (Show in sidebar): the panel element is replaced,
+  // and the page in its frame loads again. Played here by polling the
+  // backend's panel list.
+  window.panelRebuilds = 0;
+  let rev = null;
+  setInterval(async () => {
+    try {
+      const r = await (await fetch('/fake/panels')).json();
+      if (rev !== null && r.rev !== rev) {
+        const next = document.createElement('smart-sniffer-panel');
+        next.hass = window.hass;
+        next.narrow = window.matchMedia('(max-width: 870px)').matches;
+        next.panel = { config: { version, static: '/smart_sniffer_static' } };
+        window.panelEl.replaceWith(next);
+        window.panelEl = next;
+        window.panelRebuilds += 1;
+      }
+      rev = r.rev;
+    } catch (e) { /* the backend is resetting */ }
+  }, 200);
 </script>
 </body>
 </html>

@@ -45,6 +45,8 @@
   <!-- Not answering (v1.2): a plain warning sign, a triangle with an
        exclamation mark. Drawn for this panel. -->
   <symbol id="warn" viewBox="0 0 16 16"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.9 10.3a1 1 0 0 1-.87 1.5H2.1a1 1 0 0 1-.87-1.5Z"/><path d="M8 6.3v3.4M8 11.9v.05"/></symbol>
+  <!-- Settings (v1.3): a plain cog. Drawn for this panel. -->
+  <symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.1"/><path d="M6.9 1.6h2.2l.4 1.9 1.3.6 1.7-1 1.5 1.5-1 1.7.6 1.3 1.9.4v2.2l-1.9.4-.6 1.3 1 1.7-1.5 1.5-1.7-1-1.3.6-.4 1.9H6.9l-.4-1.9-1.3-.6-1.7 1-1.5-1.5 1-1.7-.6-1.3-1.9-.4V6.9l1.9-.4.6-1.3-1-1.7 1.5-1.5 1.7 1 1.3-.6Z"/></symbol>
   <symbol id="copy" viewBox="0 0 16 16"><rect x="5.2" y="5.2" width="8.3" height="8.3" rx="1"/><path d="M10.8 5.2V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6.3a1 1 0 0 0 1 1h1.7"/></symbol>
 </svg>
 
@@ -61,6 +63,19 @@
       <div class="head-tools">
         <button class="btn btn-sm eye-btn" type="button" :aria-pressed="showHidden ? 'true' : 'false'" :disabled="!hiddenCount && !showHidden" :aria-label="showHidden ? 'Hidden cards shown, ' + hiddenCount : hiddenCount + ' hidden, press to see them'" title="Hidden cards" @click="toggleShowHidden()"><svg class="eye-g" aria-hidden="true" x-show="!showHidden" width="16" height="16"><use href="#eye-shut"/></svg><svg class="eye-g" aria-hidden="true" x-show="showHidden" style="display:none" width="16" height="16"><use href="#eye"/></svg><span x-text="hiddenCount">0</span></button>
         <button class="btn btn-sm" type="button" @click="refresh()">Refresh</button>
+        <!-- The Control Center's own settings (v1.3): one switch. -->
+        <span class="set-wrap">
+          <button class="btn btn-sm gear-btn" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" :aria-expanded="ui.settings ? 'true' : 'false'" @click="toggleSettings()"><svg class="gear-g" aria-hidden="true" width="14" height="14"><use href="#gear"/></svg></button>
+          <template x-if="ui.settings">
+            <div class="set-pop" role="dialog" aria-label="Settings" @keydown.escape.stop="closeSettings(true)">
+              <label class="switch"><span class="sw-box"><input type="checkbox" role="switch" aria-describedby="set-help" :checked="sidebarOn" :disabled="settingsReadOnly || ui.setBusy" @change="setSidebar($event.target.checked)"><span class="sw-track" aria-hidden="true"><i></i></span></span><span class="sw-label">Show in sidebar</span></label>
+              <p class="set-help" id="set-help">Off hides SMART Sniffer from the sidebar for everyone. Monitoring and notifications keep running. Open it from a SMART Sniffer agent device (Visit) or at /smart-sniffer.</p>
+              <template x-if="settingsReadOnly"><p class="set-note">The panel settings were saved by a newer SMART Sniffer; not changed.</p></template>
+              <p class="set-saved" role="status" x-show="ui.setSaved" x-text="ui.setSaved"></p>
+              <p class="set-err" role="alert" x-show="ui.setErr" x-text="ui.setErr"></p>
+            </div>
+          </template>
+        </span>
       </div>
     </div>
   </header>

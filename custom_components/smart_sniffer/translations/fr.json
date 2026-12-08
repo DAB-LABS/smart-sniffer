@@ -68,6 +68,7 @@
     "step": {
       "init": {
         "title": "SMART Sniffer",
+        "description": "[Ouvrir le Control Center](/smart-sniffer)",
         "menu_options": {
           "settings": "Paramètres de connexion et d'interrogation",
           "thresholds": "Seuils d'alerte"

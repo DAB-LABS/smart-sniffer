@@ -625,6 +625,24 @@ async def ws_agent_add(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
             "added": [r for r in results if r.get("result") in ("created", "restored")]}
 
 
+@_command({"type": "settings/set", vol.Required("show_in_sidebar"): bool})
+async def ws_settings_set(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """The Control Center's own settings (v1.3): Show in sidebar, for every
+    user. Saved first (every open page hears the new state), then the panel
+    is registered again with or without its sidebar entry, which reloads
+    every open Control Center page."""
+    from .panel_setup import async_set_sidebar  # noqa: PLC0415
+
+    wanted = msg["show_in_sidebar"]
+
+    def change(state: dict[str, Any]) -> None:
+        state["show_in_sidebar"] = wanted
+
+    await panel_data(hass).state.async_change(change)
+    applied = async_set_sidebar(hass, wanted)
+    return {"show_in_sidebar": wanted, "applied": applied}
+
+
 @_command({"type": "note/dismiss", vol.Required("note"): vol.In(NOTES)})
 async def ws_note_dismiss(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     def change(state: dict[str, Any]) -> None:
@@ -801,7 +819,7 @@ COMMANDS = (
     ws_info, ws_cards, ws_machine, ws_refresh, ws_agentic, ws_card_file, ws_thresholds_get,
     ws_net_list, ws_net_check, ws_net_scan, ws_net_scan_get, ws_net_scan_cancel, ws_card_hidden, ws_cards_order, ws_machines_order, ws_card_name, ws_machine_name,
     ws_card_remove, ws_machine_remove, ws_thresholds_set, ws_thresholds_accept, ws_machine_password,
-    ws_agent_add, ws_note_dismiss, ws_subscribe,
+    ws_agent_add, ws_settings_set, ws_note_dismiss, ws_subscribe,
 )
 
 # The Replica's commands (panel_replica.py) use the helpers above and add

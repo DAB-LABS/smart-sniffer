@@ -158,6 +158,12 @@ const HACS_DOCS_URL = 'https://hacs.xyz/docs/use/';
 // admin. Storage can be refused (a private window, a locked-down browser):
 // every read and write is guarded, and the page then uses its defaults.
 const LAYOUT_KEY = 'smart_sniffer.v1.layout';
+// v1.3: Show in sidebar reloads every open Control Center page (Home
+// Assistant rebuilds a panel whose registration changed). The page that
+// made the change leaves this one-shot mark first, and opens its Settings
+// again after the reload. Per tab (sessionStorage).
+const SETTINGS_SAVED_KEY = 'smart_sniffer.v1.settings_saved';
+const SETTINGS_SAVED_TEXT = 'Saved. The sidebar has changed.';
 const FOLDED_KEY = 'smart_sniffer.v1.folded';
 const LAYOUTS = ['all', 'machine'];
 // The grid's card width and gap (cc.css .grid), for its column count.
@@ -386,7 +392,8 @@ function cc() {
     drag: null,
     dragOrder: null,
     popOpenedAt: 0,
-    ui: { open: {}, cols: 1, confirm: null, arm: null, rename: null, pw: {}, pwState: {}, busy: {}, note: {}, thr: null, copied: '', copiedText: '', toast: '', toastSub: '', toastAct: null, pop: null },
+    ui: { open: {}, cols: 1, confirm: null, arm: null, rename: null, pw: {}, pwState: {}, busy: {}, note: {}, thr: null, copied: '', copiedText: '', toast: '', toastSub: '', toastAct: null, pop: null,
+      settings: false, setBusy: false, setSaved: '', setErr: '' },
     // Each drive's thresholds as last read, by card id: { data, err }.
     thrCache: {},
     add: {
@@ -408,6 +415,7 @@ function cc() {
       this.startTicks();
       this.watchCols();
       this.watchRows();
+      this.settingsAfterReload();
       // Links into Home Assistant open in its own window, without a reload.
       document.addEventListener('click', (e) => {
         const a = e.target.closest && e.target.closest('a[target="_top"]');
@@ -451,7 +459,14 @@ function cc() {
       window.addEventListener('scroll', () => {
         if (this.ui.pop && Date.now() - this.popOpenedAt > 300) this.ui.pop = null;
       }, { passive: true });
+      // Settings closes on a click outside it.
+      document.addEventListener('click', (e) => {
+        if (!this.ui.settings || !e.target.closest) return;
+        if (e.target.closest('.set-wrap')) return;
+        this.closeSettings(false);
+      }, true);
       document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this.ui.settings) this.closeSettings(true);
         if (e.key === 'Escape' && this.ui.pop) this.ui.pop = null;
         if (e.key !== 'Escape') return;
         if (this.ui.confirm) this.closeConfirm();
@@ -695,6 +710,68 @@ function cc() {
     async refresh() {
       const r = await this.ws({ type: 'refresh' });
       if (r.ok && r.data) this.applyAll(r.data);
+    },
+
+    // ── Settings (v1.3) ────────────────────────────────────────────
+    // One switch, Show in sidebar, for every user. Off registers the panel
+    // with no title, which Home Assistant leaves out of the sidebar; the
+    // page stays at /smart-sniffer. A change reloads every open Control
+    // Center page; this page comes back with Settings open.
+    get sidebarOn() {
+      return !(this.info && this.info.show_in_sidebar === false);
+    },
+    get settingsReadOnly() {
+      return !!(this.info && this.info.read_only);
+    },
+    toggleSettings() {
+      if (this.ui.settings) this.closeSettings(false);
+      else this.openSettings();
+    },
+    openSettings(saved) {
+      this.ui.setErr = '';
+      this.ui.setSaved = saved || '';
+      this.ui.settings = true;
+      this.$nextTick(() => {
+        const sw = document.querySelector('.set-pop input[role="switch"]');
+        if (sw) sw.focus({ preventScroll: true });
+      });
+    },
+    closeSettings(refocus) {
+      this.ui.settings = false;
+      this.ui.setSaved = '';
+      this.ui.setErr = '';
+      if (refocus) this.$nextTick(() => { const g = document.querySelector('.gear-btn'); if (g) g.focus(); });
+    },
+    // After a reload: the page that changed the setting opens Settings again.
+    settingsAfterReload() {
+      let mark = null;
+      try {
+        mark = window.sessionStorage.getItem(SETTINGS_SAVED_KEY);
+        if (mark) window.sessionStorage.removeItem(SETTINGS_SAVED_KEY);
+      } catch (e) { mark = null; }
+      if (mark) this.openSettings(SETTINGS_SAVED_TEXT);
+    },
+    async setSidebar(on) {
+      if (this.ui.setBusy || on === this.sidebarOn) return;
+      this.ui.setBusy = true;
+      this.ui.setErr = '';
+      this.ui.setSaved = '';
+      try { window.sessionStorage.setItem(SETTINGS_SAVED_KEY, '1'); } catch (e) { /* no mark: no reopen */ }
+      const r = await this.ws({ type: 'settings/set', show_in_sidebar: on });
+      // Home Assistant may already have taken this page out to reload it.
+      if (this.stopped) return;
+      this.ui.setBusy = false;
+      if (!r.ok || !r.data || !r.data.applied) {
+        try { window.sessionStorage.removeItem(SETTINGS_SAVED_KEY); } catch (e) { /* nothing kept */ }
+        this.ui.setErr = r.data && r.data.error === 'panel_state_newer'
+          ? 'The panel settings were saved by a newer SMART Sniffer; not changed.'
+          : 'That change was not saved. Try again.';
+        if (r.ok) this.info = { ...this.info, show_in_sidebar: on };
+        return;
+      }
+      // Home Assistant reloads this page in a moment; until then, say so.
+      this.info = { ...this.info, show_in_sidebar: on };
+      this.ui.setSaved = SETTINGS_SAVED_TEXT;
     },
 
     // ── Home Assistant pages ────────────────────────────────────────

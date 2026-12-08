@@ -120,11 +120,12 @@ def test_every_command_is_admin_only(tmp_path, monkeypatch):
                                 ("card/hidden", {"card_id": f"{NAS}|x", "hidden": True}),
                                 ("machine/password", {"entry_id": PI, "password": "x"}),
                                 ("machine/remove", {"entry_id": HAOS}),
+                                ("settings/set", {"show_in_sidebar": False}),
                                 ("subscribe", {})):
             with pytest.raises(H.WsError) as err:
                 await H.call(hass, viewer, command, **fields)
             assert err.value.code == "unauthorized", command
-        assert len(H.panel_ws.COMMANDS) == 32
+        assert len(H.panel_ws.COMMANDS) == 33
         for handler in H.panel_ws.COMMANDS:
             assert handler._ws_command.startswith("smart_sniffer/panel/")
     run(tmp_path, body, monkeypatch)
@@ -540,8 +541,9 @@ def test_panel_store_older_minor_is_migrated_and_saved(tmp_path, monkeypatch):
         await pd.state._store.async_save(pd.state.data)
     run(tmp_path, body, monkeypatch, specs=[H.BOARD[1]])
     saved = json.loads((storage / "smart_sniffer.panel").read_text())
-    assert saved["minor_version"] == 2 and saved["data"]["notes"] == {"app_hint": True}
+    assert saved["minor_version"] == 3 and saved["data"]["notes"] == {"app_hint": True}
     assert saved["data"]["machine_order"] == []
+    assert saved["data"]["show_in_sidebar"] is True  # v1.3
     assert saved["data"]["machine_names"] == {NAS: "Old"}
     assert saved["data"]["bogus"] == 1  # a key this build does not know is kept (v1.1)
 
@@ -582,7 +584,8 @@ def test_a_store_saved_by_1_2_keeps_its_machine_order_through_1_1(tmp_path, monk
         pd = H.panel_data.panel_data(hass)
         await pd.state._store.async_save(pd.state.data)
     run(tmp_path, on_12, monkeypatch, specs=[H.BOARD[1], H.BOARD[2]])
-    assert json.loads((storage / "smart_sniffer.panel").read_text())["minor_version"] == 2
+    # This build writes minor 3 (v1.3); 1.1 still reads it as before.
+    assert json.loads((storage / "smart_sniffer.panel").read_text())["minor_version"] == 3
 
     state_mod = __import__("custom_components.smart_sniffer.panel_state", fromlist=["x"])
     newer = state_mod.empty_panel_state
@@ -709,9 +712,9 @@ def test_panel_registered_once_per_run(tmp_path, monkeypatch, new_api):
         url, path, _cache = hass.http.calls[0][1][0]
         assert url == "/smart_sniffer_static" and path.endswith("smart_sniffer/panel")
         assert commands.count("smart_sniffer/info") == 1
-        # The panel's 32, info, and the App's 5 (import, its result and
+        # The panel's 33, info, and the App's 5 (import, its result and
         # thresholds for the App, 2 for the panel's report line).
-        assert len(commands) == 38
+        assert len(commands) == 39
         assert commands.count("smart_sniffer/app/thresholds") == 1
         assert commands.count("smart_sniffer/app/import") == 1
         assert hass.http.views == ["/api/smart_sniffer/replica/upload",

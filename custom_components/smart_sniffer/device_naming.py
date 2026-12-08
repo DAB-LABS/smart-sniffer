@@ -63,6 +63,10 @@ def agent_device_info(entry: ConfigEntry) -> dict[str, Any]:
         "name": agent_name(entry.title, agent_address(entry.data), display_host(entry)),
         "manufacturer": "SMART Sniffer",
         "model": "Agent",
+        # v1.3: the device page's Visit link opens the Control Center
+        # (Home Assistant turns this into /smart-sniffer). Never three
+        # slashes: the host is the panel's path.
+        "configuration_url": "homeassistant://smart-sniffer",
     }
 
 

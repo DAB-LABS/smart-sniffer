@@ -40,7 +40,12 @@ copies of the machine's first drive), disable (the entry disabled in Home
 Assistant), app_gone (v1.3: the machine's SMART Sniffer App removed, as
 app_presence flags it; {"gone": false} clears it), repairs_fix (v1.3: the
 removed App's Repairs fix confirmed, which removes the entry), no_view
-(v1.3: the machine not loaded and never read this run, nothing kept).
+(v1.3: the machine not loaded and never read this run, nothing kept),
+read_only (v1.3: the panel Store read only, as a newer build leaves it).
+GET /fake/panels (v1.3): how many times Home Assistant's panel list changed
+since the reset, and the panel's sidebar title. The shell (host.html) polls
+it and rebuilds the panel, as Home Assistant's frontend does on every
+panels_updated for an open custom panel whose registration changed.
 
 + > Replica is the integration's own: its library folders live in the
 test core's config folder (the drop folder in a temporary one), and the
@@ -136,6 +141,18 @@ class Backend:
         self.share = Path(self.tmp.name) / "share-replicas"
         rt.library.folders["share"] = str(self.share)
         self.board = await H.board(hass, specs)
+        # The panel, registered as async_setup_panel does (v1.3: with or
+        # without its sidebar entry), and every change to the panel list.
+        from custom_components.smart_sniffer import panel_setup  # noqa: PLC0415
+
+        self.panel_rev = 0
+
+        def on_panels(_event: Any) -> None:
+            self.panel_rev += 1
+
+        hass.data[panel_setup.PANEL_TOKEN] = "test"
+        await panel_setup._register_panel(hass, "test", await panel_setup._sidebar_wanted(hass))
+        hass.bus.async_listen("panels_updated", on_panels)
         if scenario != "container":
             hass.config.components.add("hassio")
         app = {} if scenario in ("no_app", "empty") else {
@@ -511,6 +528,11 @@ class Backend:
             pd._built.pop(entry_id, None)
             await pd.views.async_remove(entry_id)
             pd.read_at[entry_id] = H.panel_data.utc_text()
+        elif action == "read_only":
+            # v1.3: the panel Store as a newer SMART Sniffer left it.
+            pd = H.panel_data.panel_data(self.hass)
+            await pd.state.async_load()
+            pd.state.read_only = True
         elif action == "repairs_fix" and entry_id:
             from custom_components.smart_sniffer import repairs  # noqa: PLC0415
 
@@ -538,6 +560,13 @@ class Backend:
             self.hass, SimpleNamespace(is_admin=True), request.content, request.content_length)
         return web.json_response(body, status=status)
 
+    async def panels(self, request: web.Request) -> web.Response:
+        from homeassistant.components import frontend  # noqa: PLC0415
+
+        panel = self.hass.data.get(frontend.DATA_PANELS, {}).get("smart-sniffer")
+        return web.json_response({"rev": self.panel_rev,
+                                  "title": getattr(panel, "sidebar_title", None)})
+
     async def host_page(self, request: web.Request) -> web.Response:
         return web.FileResponse(HERE / "host.html")
 
@@ -562,6 +591,7 @@ async def serve(port: int) -> None:
     app.router.add_post("/fake/reset", backend.reset_route)
     app.router.add_post("/fake/control", backend.control)
     app.router.add_get("/fake/state", backend.state)
+    app.router.add_get("/fake/panels", backend.panels)
     app.router.add_post("/api/smart_sniffer/replica/upload", backend.upload)
     app.router.add_get("/api/smart_sniffer/agentic.json", backend.agentic)
     app.router.add_static("/smart_sniffer_static", PANEL)

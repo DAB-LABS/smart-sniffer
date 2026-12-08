@@ -68,6 +68,7 @@
     "step": {
       "init": {
         "title": "SMART Sniffer",
+        "description": "[Open the Control Center](/smart-sniffer)",
         "menu_options": {
           "settings": "Connection and polling settings",
           "thresholds": "Alert thresholds"
