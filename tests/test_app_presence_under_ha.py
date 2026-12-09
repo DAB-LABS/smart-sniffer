@@ -612,3 +612,173 @@ def test_the_strings_have_a_title_and_a_fix_flow_only():
     assert english["fix_flow"]["step"]["confirm"]["description"] == (
         "The SMART Sniffer App was removed. {machine} is no longer updating. "
         "Remove it from SMART Sniffer.")
+
+
+# ── A loaded entry whose polls keep failing (v1.3 fix round) ─────────────
+#
+# Home Assistant's DataUpdateCoordinator tells its listeners only of the
+# first failure of a run of failures (update_coordinator.py, 2024.4 to
+# 2026.12: "if not self.last_update_success and not previous_update_success:
+# return"). These tests drive a real coordinator through the integration's
+# own hook and call no listener themselves; the check must go on by itself.
+
+
+class _Coordinator:
+    """A real DataUpdateCoordinator whose agent answers until told not to."""
+
+    def __new__(cls, hass, entry):
+        import inspect  # noqa: PLC0415
+        import logging  # noqa: PLC0415
+
+        from homeassistant.helpers.update_coordinator import (  # noqa: PLC0415
+            DataUpdateCoordinator,
+            UpdateFailed,
+        )
+
+        state = {"up": True, "polls": 0}
+
+        async def update():
+            state["polls"] += 1
+            if not state["up"]:
+                raise UpdateFailed("no answer")
+            return {"_filesystems": [], "_pools": []}
+
+        kwargs = {"name": "test agent", "update_interval": None, "update_method": update}
+        if "config_entry" in inspect.signature(DataUpdateCoordinator.__init__).parameters:
+            kwargs["config_entry"] = entry
+        coordinator = DataUpdateCoordinator(hass, logging.getLogger("test"), **kwargs)
+        coordinator.state = state
+        return coordinator
+
+
+def _timers(hass):
+    """The removed App checks waiting to run (each a pending loop timer)."""
+    return [w for w in (hass.data.get(presence.PRESENCE) or {}).values() if w.timer is not None]
+
+
+def _fast(monkeypatch):
+    monkeypatch.setattr(presence, "CHECK_EVERY", 0.05)
+    monkeypatch.setattr(presence, "APP_GONE_AFTER", 0.3)
+
+
+async def _until(predicate, seconds=3.0):
+    for _ in range(int(seconds / 0.02)):
+        if predicate():
+            return True
+        await asyncio.sleep(0.02)
+    return predicate()
+
+
+def _loaded_app_entry(hass, board):
+    entry = board.entries[APP]
+    entry._async_set_state(hass, ConfigEntryState.LOADED, None)
+    return entry
+
+
+def test_failing_polls_of_a_loaded_entry_flag_with_no_further_listener_call(tmp_path, monkeypatch):
+    sup = Supervisor(monkeypatch)
+    _fast(monkeypatch)
+    init = _package_init()
+
+    async def body(hass, board):
+        entry = _loaded_app_entry(hass, board)
+        coordinator = _Coordinator(hass, entry)
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        init._panel_hooks(hass, entry, coordinator, coordinator)
+        sup.remove()  # the App is uninstalled
+        coordinator.state["up"] = False
+        for _ in range(4):  # a run of real failed polls
+            await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert await _until(lambda: presence.is_flagged(hass, APP), seconds=5)
+        issue = _issue(hass)
+        assert issue is not None and issue.data == {"entry_id": APP}
+        assert sup.reads >= 3  # checked again and again, by itself
+        # It keeps checking while flagged: the App listed again clears it
+        # and the checks stop.
+        sup.install()
+        assert await _until(lambda: not presence.is_flagged(hass, APP))
+        assert _issue(hass) is None
+        await asyncio.sleep(0.2)
+        assert _timers(hass) == []
+    run(tmp_path, body, monkeypatch)
+
+
+def test_a_poll_that_answers_after_failures_stops_the_checks_and_clears(tmp_path, monkeypatch):
+    sup = Supervisor(monkeypatch)
+    _fast(monkeypatch)
+    init = _package_init()
+
+    async def body(hass, board):
+        entry = _loaded_app_entry(hass, board)
+        coordinator = _Coordinator(hass, entry)
+        await coordinator.async_refresh()
+        init._panel_hooks(hass, entry, coordinator, coordinator)
+        sup.remove()
+        coordinator.state["up"] = False
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+        assert await _until(lambda: presence.is_flagged(hass, APP), seconds=5)
+        assert _timers(hass)
+        # The App reinstalled and its agent answers again.
+        sup.install()
+        coordinator.state["up"] = True
+        await coordinator.async_refresh()
+        assert not presence.is_flagged(hass, APP) and _issue(hass) is None
+        assert _timers(hass) == []
+        reads = sup.reads
+        await asyncio.sleep(0.3)
+        assert sup.reads == reads  # no check after the answer
+    run(tmp_path, body, monkeypatch)
+
+
+def test_unload_and_removal_stop_the_checks(tmp_path, monkeypatch):
+    sup = Supervisor(monkeypatch)
+    _fast(monkeypatch)
+    monkeypatch.setattr(presence, "CHECK_EVERY", 60)  # one check, then a pending timer
+    init = _package_init()
+
+    async def body(hass, board):
+        entry = _loaded_app_entry(hass, board)
+        coordinator = _Coordinator(hass, entry)
+        await coordinator.async_refresh()
+        init._panel_hooks(hass, entry, coordinator, coordinator)
+        sup.remove()
+        coordinator.state["up"] = False
+        await coordinator.async_refresh()
+        assert len(_timers(hass)) == 1
+
+        async def unload(entry_, platforms):
+            return True
+        hass.config_entries.async_unload_platforms = unload
+        assert await init.async_unload_entry(hass, entry)
+        assert _timers(hass) == []
+        # Polling again (a reload): an answer, then failures; then the
+        # entry is removed.
+        coordinator.state["up"] = True
+        await coordinator.async_refresh()
+        coordinator.state["up"] = False
+        await coordinator.async_refresh()
+        assert len(_timers(hass)) == 1
+        presence.async_forget(hass, APP)
+        assert _timers(hass) == []
+    run(tmp_path, body, monkeypatch)
+
+
+def test_a_non_app_entry_never_gets_a_timer(tmp_path, monkeypatch):
+    Supervisor(monkeypatch)
+    _fast(monkeypatch)
+    init = _package_init()
+
+    async def body(hass, board):
+        entry = board.entries[NAS]
+        entry._async_set_state(hass, ConfigEntryState.LOADED, None)
+        coordinator = _Coordinator(hass, entry)
+        await coordinator.async_refresh()
+        init._panel_hooks(hass, entry, coordinator, coordinator)
+        coordinator.state["up"] = False
+        await coordinator.async_refresh()
+        assert _timers(hass) == []
+        assert not presence.is_flagged(hass, NAS)
+    run(tmp_path, body, monkeypatch)

@@ -16,8 +16,13 @@ from 2026.5). The App info cache (get_addons_info) is never the signal: it
 only drops an uninstalled App from 2026.5.
 
 The flag rule. A check happens only after a failed poll or a failed setup
-of an App entry, and at most once per CHECK_EVERY for each entry; there is
-no timer of its own. A "gone" read counts toward the flag; a "present"
+of an App entry, and at most once per CHECK_EVERY for each entry. A failed
+setup is asked again by Home Assistant's own retry. A loaded entry's
+coordinator tells its listeners only of the first failure of a run of
+failures, so after a failed poll the entry is checked again every
+CHECK_EVERY on a timer of its own (async_watch_failing), for as long as
+its polls keep failing; a poll that answers, an unload, a removal, or the
+App listed again after a flag ends it. A "gone" read counts toward the flag; a "present"
 read resets it. The flag is raised once "gone" reads span APP_GONE_AFTER
 with no "present" read between: longer than either refresh of the list,
 so two reads of one snapshot are never enough. A Supervisor restart or a
@@ -31,6 +36,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,6 +49,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN
 
@@ -78,6 +85,13 @@ class _Watch:
     checked: float | None = None  # when this entry was last checked
     gone_since: float | None = None  # first "gone" read since the last "present"
     flagged: bool = False
+    # Cancels the next check of a loaded entry whose polls keep failing.
+    timer: Callable[[], None] | None = None
+
+    def stop(self) -> None:
+        if self.timer is not None:
+            self.timer()
+            self.timer = None
 
 
 def _watches(hass: HomeAssistant) -> dict[str, _Watch]:
@@ -180,27 +194,70 @@ def async_check_after_failure(hass: HomeAssistant, entry: ConfigEntry) -> None:
                           entry.entry_id)
 
 
-def _check(hass: HomeAssistant, entry: ConfigEntry) -> None:
+@callback
+def async_watch_failing(hass: HomeAssistant, entry: ConfigEntry,
+                        failing: Callable[[], bool]) -> None:
+    """A poll of this loaded entry failed: check now, then every CHECK_EVERY
+    while failing() stays true and the entry stays loaded. Never raises."""
+    try:
+        _check(hass, entry)
+        _arm(hass, entry, failing)
+    except Exception:  # noqa: BLE001 - monitoring never depends on this
+        _LOGGER.exception("SMART Sniffer: could not tell whether the App of %s is installed",
+                          entry.entry_id)
+
+
+def _arm(hass: HomeAssistant, entry: ConfigEntry, failing: Callable[[], bool]) -> None:
     if not _is_app_entry(entry):
         return
     watch = _watches(hass).setdefault(entry.entry_id, _Watch())
-    now = _now()
-    if watch.checked is not None and now - watch.checked < CHECK_EVERY:
+    if watch.timer is not None:
         return
+    entry_id = entry.entry_id
+
+    @callback
+    def again(_now: Any) -> None:
+        current = (hass.data.get(PRESENCE) or {}).get(entry_id)
+        if current is not watch:
+            return  # cleared, unloaded or removed meanwhile
+        watch.timer = None
+        try:
+            found = hass.config_entries.async_get_entry(entry_id)
+            if found is None or found.state is not ConfigEntryState.LOADED or not failing():
+                return
+            if _check(hass, found, force=True) == "cleared":
+                return  # the App is listed again: the flag is gone
+            _arm(hass, found, failing)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("SMART Sniffer: could not tell whether the App of %s is installed",
+                              entry_id)
+
+    watch.timer = async_call_later(hass, CHECK_EVERY, again)
+
+
+def _check(hass: HomeAssistant, entry: ConfigEntry, force: bool = False) -> str | None:
+    """One check: "cleared" when a present read took a flag away, else None."""
+    if not _is_app_entry(entry):
+        return None
+    watch = _watches(hass).setdefault(entry.entry_id, _Watch())
+    now = _now()
+    if not force and watch.checked is not None and now - watch.checked < CHECK_EVERY:
+        return None
     watch.checked = now
     gone = app_gone(hass, entry)
     if gone is None:
-        return
+        return None
     if not gone:
         watch.gone_since = None
         if watch.flagged:
             watch.flagged = False
             _drop_issue(hass, entry.entry_id)
-        return
+            return "cleared"
+        return None
     if watch.gone_since is None:
         watch.gone_since = now
     if watch.flagged or now - watch.gone_since < APP_GONE_AFTER:
-        return
+        return None
     watch.flagged = True
     _LOGGER.warning("SMART Sniffer: the SMART Sniffer App of %s is no longer installed",
                     entry.title)
@@ -214,6 +271,7 @@ def _check(hass: HomeAssistant, entry: ConfigEntry) -> None:
         data={"entry_id": entry.entry_id},
     )
     async_dispatcher_send(hass, SIGNAL_PANEL_UPDATE, entry.entry_id)
+    return None
 
 
 def _drop_issue(hass: HomeAssistant, entry_id: str) -> None:
@@ -227,6 +285,8 @@ def async_clear(hass: HomeAssistant, entry_id: str) -> None:
     issue, nothing counted. Never raises."""
     try:
         watch = (hass.data.get(PRESENCE) or {}).pop(entry_id, None)
+        if watch is not None:
+            watch.stop()
         if watch is not None and watch.flagged:
             _drop_issue(hass, entry_id)
     except Exception:  # noqa: BLE001
@@ -238,7 +298,9 @@ def async_forget(hass: HomeAssistant, entry_id: str) -> None:
     """The entry is deleted: its issue goes and its flag is dropped. No panel
     signal: the open pages already hear that the machine is gone."""
     try:
-        (hass.data.get(PRESENCE) or {}).pop(entry_id, None)
+        watch = (hass.data.get(PRESENCE) or {}).pop(entry_id, None)
+        if watch is not None:
+            watch.stop()
         ir.async_delete_issue(hass, DOMAIN, issue_id(entry_id))
     except Exception:  # noqa: BLE001
         _LOGGER.exception("SMART Sniffer: the removed App issue of %s was not deleted", entry_id)

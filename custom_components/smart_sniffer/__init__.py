@@ -217,7 +217,10 @@ def _panel_hooks(hass: HomeAssistant, entry: ConfigEntry,
                 keep_view(hass, entry)
                 app_presence.async_clear(hass, entry.entry_id)
             else:
-                app_presence.async_check_after_failure(hass, entry)
+                # Its listeners hear only the first failure of a run, so
+                # the check goes on by itself while the polls fail.
+                app_presence.async_watch_failing(
+                    hass, entry, lambda: not coordinator.last_update_success)
             async_dispatcher_send(hass, SIGNAL_PANEL_UPDATE, entry.entry_id)
 
         def on_health() -> None:
