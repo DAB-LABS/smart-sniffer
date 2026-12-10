@@ -94,8 +94,8 @@ def _block(repo, tag, tmp_path):
 def test_the_workflow_step_writes_each_block(repo, tmp_path):
     cmd = "curl -sSL https://raw.githubusercontent.com/DAB-LABS/smart-sniffer/main/install.sh | sudo bash"
     same = _block(repo, "v1.4.1", tmp_path)
-    assert same == ("### Agents\nThe agent is unchanged in this release. For a new machine, install it like this:\n"
-                    f"```bash\n{cmd}\n```\n")
+    assert same == "### Agents\nThe agent is unchanged in this release. No update needed.\n"
+    assert "curl" not in same
     changed = _block(repo, "v1.2.0", tmp_path)
     assert changed.startswith("### Update your agents\n**Already have agents running?**")
     assert f"```bash\n{cmd}\n```\n" in changed and "press Enter to upgrade in place" in changed

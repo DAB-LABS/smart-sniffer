@@ -2,9 +2,9 @@
 
 All notable changes to SMART Sniffer are documented here.
 
-## v1.3.1 -- DRAFT, for owner approval (not released)
+## v1.3.1 -- 2026-12-10
 
-**Integration only.** Update SMART Sniffer in HACS and restart Home Assistant. Your agents and the SMART Sniffer App do not need updating.
+**Integration only.** Update SMART Sniffer in HACS/Marketplace and restart Home Assistant. Your agents and the SMART Sniffer App do not need updating.
 
 Names you can tell apart in the Control Center, and a plain reason when a machine stops answering.
 

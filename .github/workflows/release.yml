@@ -106,8 +106,9 @@ jobs:
 
       # Only a release that changed the agent (agent/, install.sh,
       # install.ps1) since the previous v* tag asks people to update their
-      # agents; any other says the agent is unchanged and how to install it
-      # on a new machine. No previous tag, or a failed compare: update.
+      # agents; any other says the agent is unchanged (Fresh install below
+      # has the install commands). No previous tag, or a failed compare:
+      # update.
       - name: Agent note for this release
         id: agent
         env:
@@ -120,10 +121,7 @@ jobs:
             echo "BLOCK<<AGENT_EOF"
             if [ "$MODE" = unchanged ]; then
               echo "### Agents"
-              echo "The agent is unchanged in this release. For a new machine, install it like this:"
-              echo '```bash'
-              echo "$CMD"
-              echo '```'
+              echo "The agent is unchanged in this release. No update needed."
             else
               echo "### Update your agents"
               echo "**Already have agents running?** Update them to match this release:"
