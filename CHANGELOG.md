@@ -13,7 +13,7 @@ Names you can tell apart in the Control Center, and a plain reason when a machin
 - **Long drive paths fit on one line.** A Mac's long IOService path is cut in the middle. Hover or tap it for the full path, with Copy.
 
 ### Changed
-- **A machine that stops answering says why.** The card footer shows how long and the reason, such as "Host didn't reply in time" or "Host name not found". After a day the "as of" date turns amber. Hover or tap the footer for the time it stopped, the exact error and the address.
+- **A machine that stops answering says why.** The card footer shows how long and the reason, such as "Host not reachable" or "Host didn't reply in time". After a day the "as of" date turns amber. Hover or tap the footer for the time it stopped, the exact error and the address.
 - **One log line when an agent stops answering**, with its address and the reason, and one when it answers again.
 
 ## v1.3.0 -- 2026-12-09

@@ -3888,6 +3888,7 @@ def test_the_mac_volumes_replica_shows_names_that_differ(page, width):
 REASONS_V131 = {
     "timeout": "Host didn't reply in time",
     "refused": "Host up, agent not answering",
+    "unreachable": "Host not reachable",
     "dns": "Host name not found",
     "auth": "Agent rejected the password",
     "other": "Couldn't read the agent",

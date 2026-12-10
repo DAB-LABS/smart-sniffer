@@ -106,6 +106,7 @@ const ARM_GUARD_MS = 400;
 const REASON_TEXT = {
   timeout: "Host didn't reply in time",
   refused: 'Host up, agent not answering',
+  unreachable: 'Host not reachable',
   dns: 'Host name not found',
   auth: 'Agent rejected the password',
   other: "Couldn't read the agent",

@@ -37,6 +37,11 @@ def _refused():
     return aiohttp.ClientConnectorError(KEY, ConnectionRefusedError(errno.ECONNREFUSED, "Connect call failed"))
 
 
+def _unreachable():
+    return aiohttp.ClientConnectorError(
+        KEY, OSError(errno.EHOSTUNREACH, f"Connect call failed ('{LAN}', 9099)"))
+
+
 def _dns():
     gai = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
     dns_error = getattr(aiohttp, "ClientConnectorDNSError", None)
@@ -100,6 +105,7 @@ async def _setup(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("error", "reason"), [(TimeoutError(), "timeout"),
                                                (asyncio.TimeoutError(), "timeout"),
                                                (_refused(), "refused"),
+                                               (_unreachable(), "unreachable"),
                                                (_dns(), "dns"),
                                                (_auth(), "auth"),
                                                (aiohttp.ClientPayloadError("cut"), "other")])

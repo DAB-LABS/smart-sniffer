@@ -5,6 +5,8 @@ plain words:
 
   timeout   the host did not reply in time
   refused   the host is up, but nothing answers on the agent's port
+  unreachable  no route to the host (it is off, asleep or on another
+            network)
   dns       the host name does not resolve
   auth      the agent refused the password (401 or 403)
   other     anything else
@@ -35,7 +37,35 @@ import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
 
-REASONS = ("timeout", "refused", "dns", "auth", "other")
+REASONS = ("timeout", "refused", "unreachable", "dns", "auth", "other")
+
+# A failed connect is sorted by its errno, never by its text: asyncio says
+# "Connect call failed (host, port)" for every one of them, and aiohttp
+# shows only that text (ClientConnectorError keeps the errno, and the
+# OSError as os_error, on aiohttp 3.9 and 3.14 alike).
+REFUSED_ERRNOS = frozenset({errno.ECONNREFUSED})
+UNREACHABLE_ERRNOS = frozenset(
+    getattr(errno, name) for name in ("EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN", "EADDRNOTAVAIL")
+    if hasattr(errno, name))
+# The operating system gave up on the connect (no answer at all).
+TIMEOUT_ERRNOS = frozenset({errno.ETIMEDOUT})
+
+
+def _errno_reason(exc: BaseException) -> str | None:
+    if isinstance(exc, socket.gaierror):
+        return "dns"
+    for err in (exc, getattr(exc, "os_error", None)):
+        number = getattr(err, "errno", None) if isinstance(err, OSError) else None
+        if number in REFUSED_ERRNOS:
+            return "refused"
+        if number in UNREACHABLE_ERRNOS:
+            return "unreachable"
+        if number in TIMEOUT_ERRNOS:
+            return "timeout"
+    # Python makes ECONNREFUSED this class; one built without an errno.
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused"
+    return None
 
 # hass.data key: entry_id -> the current failure record.
 FAILURES = "smart_sniffer_poll_failures"
@@ -64,17 +94,12 @@ def classify(err: BaseException) -> str:
         dns_error = getattr(aiohttp, "ClientConnectorDNSError", None)
         if dns_error is not None and isinstance(exc, dns_error):
             return "dns"
-        if isinstance(exc, aiohttp.ClientConnectorError):
-            os_error = getattr(exc, "os_error", None)
-            if isinstance(os_error, socket.gaierror):
-                return "dns"
-            if isinstance(os_error, ConnectionRefusedError) or getattr(
-                    os_error, "errno", None) == errno.ECONNREFUSED:
-                return "refused"
-        if isinstance(exc, socket.gaierror):
+        if isinstance(exc, aiohttp.ClientConnectorError) and isinstance(
+                getattr(exc, "os_error", None), socket.gaierror):
             return "dns"
-        if isinstance(exc, ConnectionRefusedError):
-            return "refused"
+        reason = _errno_reason(exc)
+        if reason:
+            return reason
     return "other"
 
 
