@@ -2,7 +2,7 @@
 
 All notable changes to SMART Sniffer are documented here.
 
-## v1.3.0 -- DRAFT, for owner approval (not released)
+## v1.3.0 -- 2026-12-09
 
 A clear note when the SMART Sniffer App is removed, a Show in sidebar setting, and a smaller way to add replicas. Update from HACS and restart. The agent and the App are unchanged.
 
