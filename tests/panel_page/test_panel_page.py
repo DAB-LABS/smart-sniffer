@@ -201,7 +201,7 @@ def test_every_machine_in_any_state_shows(page):
     assert {"HAOS", "NAS-01", "STUDIO-MAC", "BACKUP-PI"} <= set(pills)
     assert "Seagate Exos 10E2400 ST1200MM0129" in " ".join(_titles(p))
     mac = p.card("STUDIO-MAC")
-    assert "3 h ago, not answering" in mac.locator(".seen").inner_text()
+    assert "3 h: Not answering" in mac.locator(".seen").inner_text()
     pi = p.card("BACKUP-PI")
     assert "This agent wants a password." in pi.inner_text()
     version = json.loads((ROOT / "custom_components/smart_sniffer/manifest.json").read_text())["version"]
@@ -528,9 +528,9 @@ def test_live_update_when_a_machine_stops_answering(page):
     card = p.card("NAS-01")
     card.wait_for()
     _post(p.base, "/fake/control", {"action": "down", "entry_id": "01NAS00000000000000000000B"})
-    assert p.wait(lambda: "not answering" in p.card("NAS-01").locator(".seen").inner_text())
+    assert p.wait(lambda: "not answering" in p.card("NAS-01").locator(".seen").inner_text().lower())
     _post(p.base, "/fake/control", {"action": "up", "entry_id": "01NAS00000000000000000000B"})
-    assert p.wait(lambda: "not answering" not in p.card("NAS-01").locator(".seen").inner_text())
+    assert p.wait(lambda: "Last seen" in p.card("NAS-01").locator(".seen").inner_text())
 
 
 def test_page_xss_rules():
@@ -2157,7 +2157,8 @@ def test_stage_two_on_every_card_of_the_machine(page, width):
         seen = card.locator(".seen")
         assert "late" in (seen.get_attribute("class") or "")
         assert seen.locator("svg.late-g").count() == 1
-        assert "2 days ago, not answering" in seen.inner_text()
+        # The "as of" line says since when; the footer says why (v1.3.1).
+        assert seen.inner_text().strip() == "Not answering"
         box = card.locator(".hbox")
         if box.count():
             assert "known" in box.get_attribute("class")
@@ -2189,9 +2190,9 @@ def test_one_missed_poll_says_not_answering_and_stage_one_comes_by_the_clock(pag
     # A 10 s poll: stage 1 at three minutes. Last answer 174 s ago.
     _age(p, NAS_ID, 174, scan_interval=10)
     nas = p.card("NAS-01").locator(".seen")
-    assert p.wait(lambda: "not answering" in nas.inner_text())
+    assert p.wait(lambda: "not answering" in nas.inner_text().lower())
     assert "late" not in (nas.get_attribute("class") or "")
-    assert "min ago" in nas.inner_text() and "h ago" not in nas.inner_text()
+    assert "min: " in nas.inner_text() and "h: " not in nas.inner_text()
     # No push from here on: the clock alone moves it.
     assert p.wait(lambda: "late" in (nas.get_attribute("class") or ""), timeout=15)
     assert nas.locator("svg.late-g").count() == 1
@@ -2208,7 +2209,7 @@ def test_a_long_poll_interval_waits_up_to_an_hour(page):
     # Every two hours: stage 1 is capped at one hour.
     _age(p, NAS_ID, 40 * 60, scan_interval=7200)
     nas = p.card("NAS-01").locator(".seen")
-    assert p.wait(lambda: "40 min ago, not answering" in nas.inner_text())
+    assert p.wait(lambda: "40 min: Not answering" in nas.inner_text())
     assert "late" not in (nas.get_attribute("class") or "")
     _age(p, NAS_ID, 61 * 60)
     assert p.wait(lambda: "late" in (nas.get_attribute("class") or ""))
@@ -3880,3 +3881,181 @@ def test_the_mac_volumes_replica_shows_names_that_differ(page, width):
     assert "/Volumes/disk1/Data" in lines and "/Volumes/disk2/Data" in lines
     assert not p.errors, p.errors
     p.shot(f"v131-mac-replica-{width}")
+
+
+# ── v1.3.1: why a machine is not answering ───────────────────────────────
+
+REASONS_V131 = {
+    "timeout": "Host didn't reply in time",
+    "refused": "Host up, agent not answering",
+    "dns": "Host name not found",
+    "auth": "Agent rejected the password",
+    "other": "Couldn't read the agent",
+}
+ERROR_V131 = ("ClientConnectorError: Cannot connect to host 10.0.10.21:9099 ssl:default "
+              "[Connect call failed ('10.0.10.21', 9099)]")
+AMBER = "rgb(204, 159, 82)"
+
+
+def _fail(p, entry_id, reason, since_seconds=0, error=ERROR_V131):
+    _post(p.base, "/fake/control", {"action": "fail", "entry_id": entry_id, "reason": reason,
+                                    "error": error, "since_seconds": since_seconds})
+
+
+def _open_nas(p, layout):
+    if layout == "machine":
+        sec = _section(p, "NAS-01")
+        if "folded" in (sec.get_attribute("class") or ""):
+            sec.locator("button.hh").click()
+    return p.frame.locator(f'article.card[data-card^="{NAS_V131}"]')
+
+
+def _foot_fits(p, cards, width):
+    """Every footer: the reason and the icons do not overlap, the reason
+    takes at most two lines, and nothing runs off the card."""
+    out = cards.evaluate_all("""(cs) => cs.map((c) => {
+        const seen = c.querySelector('.c-foot .seen').getBoundingClientRect();
+        const icons = c.querySelector('.c-foot .icons');
+        const ib = icons ? icons.getBoundingClientRect() : null;
+        const line = parseFloat(getComputedStyle(c.querySelector('.c-foot .seen')).lineHeight) || 13;
+        return { right: seen.right, left: ib && ib.width ? ib.left : null, lines: Math.round(seen.height / line),
+                 card: c.getBoundingClientRect().right, h: seen.height, line };
+    })""")
+    for box in out:
+        if box["left"] is not None:
+            assert box["right"] <= box["left"] - 4, box
+        assert box["right"] <= box["card"], box
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    return out
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_under_a_day_the_footer_says_how_long_and_why(page, width, layout):
+    """Under a day: the warning icon, how long, and the reason in plain
+    words, for each reason; no "Last seen"."""
+    p = _v131_page(page, width, layout)
+    _age(p, NAS_ID, 12 * 60 + 5)
+    cards = _open_nas(p, layout)
+    cards.first.wait_for()
+    for reason, text in REASONS_V131.items():
+        _fail(p, NAS_ID, reason, since_seconds=12 * 60)
+        seen = cards.first.locator(".c-foot .seen")
+        assert p.wait(lambda: seen.inner_text().strip() == f"12 min: {text}"), (reason, seen.inner_text())
+        assert seen.locator("svg.late-g").count() == 1
+        assert "Last seen" not in seen.inner_text()
+        assert _rgb(seen) == AMBER
+        assert seen.get_attribute("title").startswith("Not answering since ")
+        for t in cards.locator(".c-foot .seen").all_inner_texts():
+            assert t.strip() == f"12 min: {text}", (reason, t)
+        fits = _foot_fits(p, cards, width)
+        assert max(f["lines"] for f in fits) <= 2, (reason, fits)
+        p.shot(f"v131-foot-{reason}-{layout}-{width}")
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_hours_and_a_machine_never_read_this_run(page, width):
+    p = page(width=width)
+    p.card("NAS-01").wait_for()
+    _age(p, NAS_ID, 3 * 3600 + 120)
+    _fail(p, NAS_ID, "timeout", since_seconds=3 * 3600)
+    seen = p.card("NAS-01").locator(".c-foot .seen")
+    assert p.wait(lambda: seen.inner_text().strip() == "3 h: Host didn't reply in time"), seen.inner_text()
+    # Home Assistant restarted since the last answer: the run of failures
+    # began again, the time counts from the last answer (3 h, not 1 min).
+    _fail(p, NAS_ID, "timeout", since_seconds=60)
+    p.page.wait_for_timeout(300)
+    assert seen.inner_text().strip() == "3 h: Host didn't reply in time"
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_over_a_day_the_as_of_date_is_amber_and_the_footer_says_why(page, width, layout):
+    p = _v131_page(page, width, layout)
+    _age(p, NAS_ID, 2 * 86400 + 600)
+    _fail(p, NAS_ID, "refused", since_seconds=2 * 86400 + 500)
+    cards = _open_nas(p, layout)
+    assert p.wait(lambda: cards.count() > 0 and cards.count() == p.frame.locator(
+        f'article.card.stale-2[data-card^="{NAS_V131}"]').count())
+    boxes = 0
+    for i in range(cards.count()):
+        card = cards.nth(i)
+        seen = card.locator(".c-foot .seen")
+        assert seen.inner_text().strip() == REASONS_V131["refused"]
+        assert seen.locator("svg.late-g").count() == 1 and _rgb(seen) == AMBER
+        if card.locator(".hbox .h-asof").count():
+            asof = card.locator(".hbox .h-asof")
+            assert re.match(r"as of \w{3} \d{1,2} \w{3}, \d{2}:\d{2}$", asof.inner_text())
+            assert _rgb(asof) == AMBER
+            boxes += 1
+    assert boxes
+    fits = _foot_fits(p, cards, width)
+    assert max(f["lines"] for f in fits) <= 2, fits
+    assert not p.errors, p.errors
+    p.shot(f"v131-over-day-{layout}-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_footer_opens_since_when_the_error_and_the_address(page, width):
+    touch = width == 390
+    p = page(width=width, touch=touch)
+    p.card("NAS-01").wait_for()
+    _clip(p)
+    _age(p, NAS_ID, 40 * 60)
+    _fail(p, NAS_ID, "refused", since_seconds=39 * 60)
+    seen = p.card("NAS-01").locator(".c-foot .seen")
+    assert p.wait(lambda: "Host up" in seen.inner_text())
+    title = seen.get_attribute("title")
+    if touch:
+        seen.tap()
+    else:
+        seen.hover()
+        seen.click()
+    pop = p.frame.locator(".numpop")
+    pop.wait_for()
+    lines = pop.locator(".cp-v").inner_text().strip().split("\n")
+    assert len(lines) == 3, lines
+    assert re.match(r"Not answering since \w{3} \d{1,2} \w{3}, \d{2}:\d{2}$", lines[0]), lines
+    assert lines[1] == f"Last error: {ERROR_V131}"
+    assert re.match(r"^[\w.-]+:\d+$", lines[2]), lines
+    assert "\n".join(lines) == title
+    box = pop.evaluate("e => e.getBoundingClientRect().toJSON()")
+    assert box["left"] >= 0 and box["right"] <= width, box
+    pop.locator("button.copy").click()
+    assert p.wait(lambda: pop.locator(".copied").is_visible())
+    assert p.page.evaluate("navigator.clipboard.readText()") == title
+    p.shot(f"v131-foot-pop-{width}")
+    # The keyboard opens it too.
+    p.frame.locator("body").click(position={"x": 2, "y": 2}) if not touch else \
+        p.frame.locator("body").tap(position={"x": 2, "y": 2})
+    assert p.wait(lambda: pop.count() == 0)
+    seen.focus()
+    p.page.keyboard.press("Enter")
+    pop.wait_for()
+    assert not p.errors, p.errors
+
+
+def test_answering_again_brings_back_last_seen(page):
+    p = page()
+    p.card("NAS-01").wait_for()
+    _age(p, NAS_ID, 600)
+    _fail(p, NAS_ID, "dns", since_seconds=605)
+    seen = p.card("NAS-01").locator(".c-foot .seen")
+    assert p.wait(lambda: seen.inner_text().strip() == "10 min: Host name not found")
+    _post(p.base, "/fake/control", {"action": "fail", "entry_id": NAS_ID})
+    _post(p.base, "/fake/control", {"action": "up", "entry_id": NAS_ID})
+    assert p.wait(lambda: seen.inner_text().startswith("Last seen"))
+    assert seen.get_attribute("title") is None and seen.get_attribute("role") is None
+    assert not p.errors, p.errors
+
+
+def test_a_disabled_machine_says_so(page):
+    p = page()
+    p.card("NAS-01").wait_for()
+    _post(p.base, "/fake/control", {"action": "disable", "entry_id": NAS_ID})
+    seen = p.card("NAS-01").locator(".c-foot .seen")
+    assert p.wait(lambda: "Disabled in Home Assistant" in seen.inner_text()), seen.inner_text()
+    assert not p.errors, p.errors
+

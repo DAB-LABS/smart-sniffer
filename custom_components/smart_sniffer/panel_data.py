@@ -32,7 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from . import app_presence
+from . import app_presence, poll_failure
 from .agent_identity import ENTRY_AGENT_MOCK
 from .attention import get_thresholds
 from .const import CONF_SCAN_INTERVAL, CONF_TOKEN, DEFAULT_SCAN_INTERVAL, DOMAIN, FILESYSTEMS_KEY, POOLS_KEY
@@ -197,6 +197,8 @@ def host_object(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "scan_interval": poll_interval(entry),
         "stale_after": stale_after(poll_interval(entry)),
         "stale_long": STALE_LONG,
+        # v1.3.1: why its polls fail ({reason, error, since, at}), or None.
+        "failure": poll_failure.failure(hass, entry.entry_id),
     }
 
 

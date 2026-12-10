@@ -101,6 +101,15 @@ const ARM_GUARD_MS = 400;
 // A machine whose SMART Sniffer App was uninstalled (v1.3, the
 // integration's app_presence.py): on its cards' footer, its By machine
 // header and in Repairs.
+// v1.3.1: why a machine is not answering, from the integration's reading
+// of the failed poll (poll_failure.py).
+const REASON_TEXT = {
+  timeout: "Host didn't reply in time",
+  refused: 'Host up, agent not answering',
+  dns: 'Host name not found',
+  auth: 'Agent rejected the password',
+  other: "Couldn't read the agent",
+};
 const APP_GONE_TEXT = 'The SMART Sniffer App was removed. This machine is no longer updating. Remove it below.';
 const TOAST_MS = 4000; // how long a removal's Home Assistant message shows
 const HA_NAME_FAILED = 'Saved in this app; Home Assistant did not take the name.';
@@ -2299,6 +2308,71 @@ function cc() {
       }
       const when = at ? this.ago(at) : 'not yet';
       return `Last seen: ${when}${this.unanswered(c) ? ', not answering' : ''}`;
+    },
+    // v1.3.1: the footer of a machine whose polls fail says why. Under a
+    // day: how long and the reason; after a day (the "as of" line above
+    // says since when): the reason alone. A machine that answers keeps
+    // "Last seen".
+    failing(c) {
+      const d = c.h && this.hostData[c.h.id];
+      // A machine waiting for its first password keeps "Last seen": its
+      // card asks for the password already.
+      return !!(d && ['unreachable', 'disabled', 'password_refused'].includes(d.status));
+    },
+    reasonText(c) {
+      const d = this.hostData[c.h.id];
+      if (d && d.status === 'disabled') return 'Disabled in Home Assistant';
+      const f = c.h.failure;
+      if (f && REASON_TEXT[f.reason]) return REASON_TEXT[f.reason];
+      if (d && d.status === 'password_refused') return REASON_TEXT.auth;
+      return 'Not answering';
+    },
+    // When it stopped answering: the first failure of this run, unless
+    // the last answer is much older (Home Assistant restarted meanwhile:
+    // the run began again, the machine did not answer in between).
+    failStart(c) {
+      const d = this.hostData[c.h.id];
+      const last = d && Date.parse(d.last_answer);
+      const since = c.h.failure && Date.parse(c.h.failure.since);
+      const gap = ((c.h.scan_interval || 60) * 2 + 60) * 1000;
+      if (last && (!since || since - last > gap)) return last;
+      return since || last || null;
+    },
+    // 0, 1 or 2 as stage(h), counted from failStart: a machine never read
+    // this run (no last answer) turns amber too.
+    footStage(c) {
+      if (!this.failing(c)) return 0;
+      const st = this.stage(c.h);
+      if (st) return st;
+      const d = this.hostData[c.h.id];
+      const start = this.failStart(c);
+      if ((d && d.last_answer) || !start) return 0;
+      const gone = this.now + this.skew - start;
+      if (gone >= (c.h.stale_long || 86400) * 1000) return 2;
+      return gone >= (c.h.stale_after || 180) * 1000 ? 1 : 0;
+    },
+    footWarn(c) {
+      return this.appGone(c.h) || this.footStage(c) >= 1;
+    },
+    footText(c) {
+      if (this.appGone(c.h) || !this.failing(c) || !this.hostData[c.h.id]) return this.lastSeen(c);
+      const reason = this.reasonText(c);
+      const start = this.failStart(c);
+      // After a day the "as of" line has the date of the last answer.
+      if (!start || (this.footStage(c) === 2 && this.hostData[c.h.id].last_answer)) return reason;
+      return `${this.spanText(this.now + this.skew - start)}: ${reason}`;
+    },
+    // The pop-up behind it: since when, the exact error, the address.
+    footExact(c) {
+      if (this.appGone(c.h) || !this.failing(c) || !this.hostData[c.h.id]) return '';
+      const start = this.failStart(c);
+      const f = c.h.failure;
+      const lines = [];
+      if (this.hostData[c.h.id].status === 'disabled') lines.push('Disabled in Home Assistant');
+      else if (start) lines.push(`Not answering since ${this.dateText(start)}`);
+      if (f && f.error) lines.push(`Last error: ${f.error}`);
+      if (c.h.address) lines.push(`${c.h.address}:${c.h.port}`);
+      return lines.join('\n');
     },
     canDownload(c) {
       return (c.kind === 'drive' || c.kind === 'pool') && !this.replicaMissing(c);

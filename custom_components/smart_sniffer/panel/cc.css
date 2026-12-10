@@ -688,6 +688,9 @@ table.attrs .thr-in.pending { color: var(--paper); font-weight: 700; }
 /* The value on one line while the popover can grow to fit it; only one
    wider than the window wraps, anywhere (a serial or an id has no spaces). */
 .numpop .cp-v { min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+/* v1.3.1: a not-answering footer's details, a line each, wrapping at
+   spaces where they can. */
+.numpop .cp-v.lines { white-space: pre-line; word-break: normal; }
 .numpop .copy { flex-shrink: 0; }
 .numpop .copied { color: var(--dim); }
 .toast .toast-act { margin-left: 10px; }
@@ -712,6 +715,11 @@ a.btn.ax-raw { text-decoration: none; }
    health box neutral grey, "Last known" with the time of the last answer,
    its problem rows in grey (history, not live). */
 .seen.late { color: var(--maybe); display: inline-flex; align-items: baseline; gap: 6px; }
+/* v1.3.1: why it is not answering; the details on hover and tap. After a
+   day the "as of" line in the Last known box is amber too. */
+.seen.fail { cursor: pointer; }
+.seen.bign { white-space: normal; }
+.h-asof.late { color: var(--maybe); }
 /* A machine whose SMART Sniffer App was removed (v1.3): the message gets
    the footer's first line to itself, the icons wrap under it at the right,
    and it stays readable on a hidden card. */

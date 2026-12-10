@@ -15,6 +15,10 @@ that logs one line saying the agent answers again. The message also goes into
 The path is the agent API path only. The token travels in a header and is
 never part of it.
 
+From v1.3.1 the coordinator passes no logger: poll_failure.py logs the
+first failure of a run, and the recovery, for every kind of failure, so a
+timeout is not logged twice. The message is still used.
+
 HA-free so it can be tested without Home Assistant.
 """
 
@@ -29,7 +33,7 @@ AGENT_POLL_TIMEOUT = 30
 class PollTimeouts:
     """Tracks whether the last poll of one agent timed out."""
 
-    def __init__(self, logger: logging.Logger, host: str, port: int, seconds: float) -> None:
+    def __init__(self, logger: logging.Logger | None, host: str, port: int, seconds: float) -> None:
         self._logger = logger
         self._where = f"{host}:{port}"
         self._seconds = seconds
@@ -41,13 +45,13 @@ class PollTimeouts:
             f"SMART Sniffer agent at {self._where} did not answer {path} "
             f"within {self._seconds:g} seconds"
         )
-        if not self.failing:
+        if not self.failing and self._logger is not None:
             self._logger.warning("%s; will keep trying every poll", message)
         self.failing = True
         return message
 
     def succeeded(self) -> None:
         """Record a poll that completed; log the recovery once."""
-        if self.failing:
+        if self.failing and self._logger is not None:
             self._logger.info("SMART Sniffer agent at %s is answering again", self._where)
         self.failing = False

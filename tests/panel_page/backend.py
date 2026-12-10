@@ -43,7 +43,9 @@ removed App's Repairs fix confirmed, which removes the entry), no_view
 (v1.3: the machine not loaded and never read this run, nothing kept),
 read_only (v1.3: the panel Store read only, as a newer build leaves it),
 mounts (v1.3.1: the machine's filesystems replaced by {"mounts": [{"mountpoint":
-..., "on_drive": true to sit on its first drive card, "use_percent": n}]}).
+..., "on_drive": true to sit on its first drive card, "use_percent": n}]}),
+fail (v1.3.1: why its polls fail, {"reason": "timeout", "error": "...",
+"since_seconds": n}; no reason clears it).
 GET /fake/panels (v1.3): how many times Home Assistant's panel list changed
 since the reset, and the panel's sidebar title. The shell (host.html) polls
 it and rebuilds the panel, as Home Assistant's frontend does on every
@@ -561,6 +563,20 @@ class Backend:
             flow.context = {"issue_id": f"app_removed_{entry_id}"}
             await flow.async_step_confirm({})
             return web.json_response({"ok": True})
+        elif action == "fail":
+            # v1.3.1: why the machine's polls fail, as poll_failure keeps it.
+            from datetime import UTC, datetime, timedelta  # noqa: PLC0415
+
+            from custom_components.smart_sniffer import poll_failure  # noqa: PLC0415
+
+            records = self.hass.data.setdefault(poll_failure.FAILURES, {})
+            if body.get("reason") is None:
+                records.pop(entry_id, None)
+            else:
+                since = datetime.now(UTC) - timedelta(seconds=float(body.get("since_seconds", 0)))
+                records[entry_id] = {"since": since.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                     "reason": body["reason"], "error": body.get("error", ""),
+                                     "at": H.panel_data.utc_text()}
         elif action == "up" and coord is not None:
             coord.last_update_success = True
             H.panel_data.panel_data(self.hass).read_at[entry_id] = H.panel_data.utc_text()

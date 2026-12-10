@@ -25,7 +25,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from . import app_presence
+from . import app_presence, poll_failure
 from .agent_identity import ENTRY_IDENTITY_KEYS
 from .attention import evaluate_attention, get_thresholds
 from .const import (
@@ -399,6 +399,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     kept of it (its last view, label, names and order). A removed App
     issue goes with it (v1.3)."""
     app_presence.async_forget(hass, entry.entry_id)
+    poll_failure.forget(hass, entry.entry_id)
     await Store(hass, STORE_VERSION, _store_key(entry.entry_id)).async_remove()
     try:
         # Its drives' and pools' notifications go with it (v1.1: removing

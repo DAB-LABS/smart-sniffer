@@ -102,7 +102,7 @@
     </span>
   </div>
   <p class="page-err" x-show="pageErr || hostsErr" x-text="pageErr || hostsErr" role="alert"></p>
-  <template x-if="ui.pop"><div class="numpop" role="dialog" aria-label="Exact value" :style="popStyle(ui.pop)"><span class="cp-v mono" x-text="ui.pop.text"></span><button class="copy" type="button" aria-label="Copy" title="Copy" @click="copy($event, ui.pop.copy, 'pop')"><svg aria-hidden="true" width="12" height="12"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'pop'" x-text="ui.copiedText"></small></div></template>
+  <template x-if="ui.pop"><div class="numpop" role="dialog" aria-label="Exact value" :style="popStyle(ui.pop)"><span class="cp-v mono" :class="{ lines: String(ui.pop.text).includes('\n') }" x-text="ui.pop.text"></span><button class="copy" type="button" aria-label="Copy" title="Copy" @click="copy($event, ui.pop.copy, 'pop')"><svg aria-hidden="true" width="12" height="12"><use href="#copy"/></svg></button><small class="copied" role="status" x-show="ui.copied === 'pop'" x-text="ui.copiedText"></small></div></template>
   <p class="toast" x-show="ui.toast" role="status"><span x-text="ui.toast"></span><template x-if="ui.toastSub"><span class="toast-sub" x-text="' ' + ui.toastSub"></span></template><template x-if="ui.toastAct"><button class="btn btn-sm toast-act" type="button" @click="toastGo()" x-text="ui.toastAct.label"></button></template></p>
   <template x-if="movedNote">
     <p class="ha-notice moved-note" role="note"><span>Replicas moved into the integration. Create them again from + &gt; Replica.</span><button class="notice-x" type="button" aria-label="Dismiss" title="Dismiss" @click="dismissMovedNote()">&times;</button></p>
@@ -252,7 +252,7 @@
                 <button class="chev" :class="known(c) ? 'unknown' : health(c)" type="button" :aria-expanded="isOpen(c) ? 'true' : 'false'" :aria-label="isOpen(c) ? 'Hide details' : 'Details'" title="Details" @mousedown.prevent="$el.blur()" @click="toggleOpen(c)"><svg aria-hidden="true" width="12" height="8"><use href="#chevron"/></svg></button>
               </template>
             </div>
-            <template x-if="known(c)"><p class="h-asof" x-text="asOf(c.h)"></p></template>
+            <template x-if="known(c)"><p class="h-asof late" x-text="asOf(c.h)"></p></template>
             <template x-if="unsupportedNote(c) && !isOpen(c)"><p class="c-note">The agent can see this drive, but it gives no SMART health data to watch.</p></template>
             <template x-if="c.kind === 'pool' && vanished(c.it)"><p class="c-note">Not served to Home Assistant, which reports this pool as missing.</p></template>
             <template x-if="!isOpen(c) && problems(c).length">
@@ -461,7 +461,7 @@
         <!-- A machine whose SMART Sniffer App was removed (v1.3): the amber
              message on a line of its own, the icons under it. -->
         <div class="c-foot" :class="{ gone: appGone(c.h) }">
-          <span class="seen" :class="{ late: late(c) || appGone(c.h) }"><template x-if="late(c) || appGone(c.h)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></template><span x-text="lastSeen(c)"></span></span>
+          <span class="seen" :class="{ late: footWarn(c), fail: !!footExact(c), bign: !!footExact(c) }" :role="footExact(c) ? 'button' : null" :tabindex="footExact(c) ? 0 : null" :title="footExact(c) || null" :aria-label="footExact(c) ? footText(c) + '. Show details' : null" @click="footExact(c) && showExact($event, footExact(c), footExact(c))" @keydown.enter.prevent="footExact(c) && showExact($event, footExact(c), footExact(c))" @keydown.space.prevent="footExact(c) && showExact($event, footExact(c), footExact(c))"><template x-if="footWarn(c)"><svg class="late-g" aria-hidden="true" width="11" height="11"><use href="#warn"/></svg></template><span x-text="footText(c)"></span></span>
           <span class="act-note" x-show="footNote(c)" x-text="footNote(c)"></span>
           <span class="icons">
             <template x-if="canSave(c)"><button class="icon" type="button" aria-label="Save as replica" title="Save as replica" :disabled="!!ui.busy['sv:' + c.id]" @click="saveReplica(c)"><svg aria-hidden="true" width="16" height="16"><use href="#replica-save"/></svg></button></template>

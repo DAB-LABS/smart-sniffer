@@ -111,6 +111,7 @@ from .host_name import app_kind_change, entry_host, is_app_entry, legacy_host
 from .entity_plan import DriveClass, EntitySpec, forget_device as forget_created
 from .smart_presence import EVENT_BACK, EVENT_LOST, SmartPresence
 from .source import REPLICA_LABEL, agent_address, agent_port, is_replica_data
+from . import poll_failure
 from .replica_engine import ReplicaError as ReplicaUnavailable
 from .poll_timeout import AGENT_POLL_TIMEOUT, PollTimeouts
 from .pool_health import (
@@ -279,7 +280,9 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # A poll that times out names the agent and the request, once
         # (poll_timeout.py).
-        self._timeouts = PollTimeouts(_LOGGER, self.host, self.port, AGENT_POLL_TIMEOUT)
+        # The timeout message only: the failure and its recovery are logged
+        # once per run by poll_failure (v1.3.1), for every kind of failure.
+        self._timeouts = PollTimeouts(None, self.host, self.port, AGENT_POLL_TIMEOUT)
 
         # Whether "this address now answers as another agent" was logged.
         self._other_agent_logged = False
@@ -390,6 +393,14 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             async_delete_issue(self.hass, DOMAIN, update_id)
 
+    def _note_failure(self, err: BaseException, text: str | None = None) -> None:
+        """Why this poll failed, for the Control Center (v1.3.1). Never raises."""
+        try:
+            poll_failure.note_failure(self.hass, self.config_entry.entry_id, self.host, self.port,
+                                      err, _LOGGER, text)
+        except Exception:  # noqa: BLE001 - the poll's own error is what matters
+            _LOGGER.debug("SMART Sniffer: the failure of %s was not noted", self.host)
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch drive list, then full details per drive.
 
@@ -486,8 +497,11 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Caught before ClientError: aiohttp's own timeout errors are
             # both. Without this HA logs only "Timeout fetching
             # smart_sniffer data", with no host.
-            raise UpdateFailed(self._timeouts.timed_out(path)) from err
+            message = self._timeouts.timed_out(path)
+            self._note_failure(err, message)
+            raise UpdateFailed(message) from err
         except aiohttp.ClientResponseError as err:
+            self._note_failure(err)
             # The agent refused the password (or wants one) for its drives
             # (v0.9): Home Assistant asks the user for it (reauth) instead
             # of retrying forever. Health needs no password, so only the
@@ -504,13 +518,16 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 f"{err.message} on {path}"
             ) from err
         except aiohttp.ClientError as err:
+            self._note_failure(err)
             raise UpdateFailed(
                 f"Error communicating with SMART Sniffer agent: {err}"
             ) from err
         except ReplicaUnavailable as err:
+            self._note_failure(err)
             raise UpdateFailed(f"The SMART Sniffer Replica could not be read: {err}") from err
 
         self._timeouts.succeeded()
+        poll_failure.note_success(self.hass, self.config_entry.entry_id, self.host, self.port, _LOGGER)
         self._store_identity(health, drives_list)
         self._merge_devstat(result)
         await self._handle_attention_notifications(result)
