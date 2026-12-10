@@ -11,8 +11,9 @@ import logging
 import socket
 from types import SimpleNamespace
 
-import aiohttp
 import pytest
+
+aiohttp = pytest.importorskip("aiohttp")
 
 poll_failure = importlib.import_module("custom_components.smart_sniffer.poll_failure")
 
