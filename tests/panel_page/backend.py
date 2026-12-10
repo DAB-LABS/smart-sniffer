@@ -45,7 +45,8 @@ read_only (v1.3: the panel Store read only, as a newer build leaves it),
 mounts (v1.3.1: the machine's filesystems replaced by {"mounts": [{"mountpoint":
 ..., "on_drive": true to sit on its first drive card, "use_percent": n}]}),
 fail (v1.3.1: why its polls fail, {"reason": "timeout", "error": "...",
-"since_seconds": n}; no reason clears it).
+"since_seconds": n}; no reason clears it), device_path (v1.3.1: its first
+drive's device path set to {"path": ...}).
 GET /fake/panels (v1.3): how many times Home Assistant's panel list changed
 since the reset, and the panel's sidebar title. The shell (host.html) polls
 it and rebuilds the panel, as Home Assistant's frontend does on every
@@ -546,6 +547,10 @@ class Backend:
                     fs["drive_id"] = drives[0]
                 fss.append(fs)
             coord.data = {**coord.data, "_filesystems": fss}
+            H.panel_data.panel_data(self.hass)._built.pop(entry_id, None)
+        elif action == "device_path" and coord is not None:
+            first = next(k for k in coord.data if not k.startswith("_"))
+            coord.data = {**coord.data, first: {**coord.data[first], "device_path": body["path"]}}
             H.panel_data.panel_data(self.hass)._built.pop(entry_id, None)
         elif action == "read_only":
             # v1.3: the panel Store as a newer SMART Sniffer left it.

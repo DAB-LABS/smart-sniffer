@@ -4059,3 +4059,57 @@ def test_a_disabled_machine_says_so(page):
     assert p.wait(lambda: "Disabled in Home Assistant" in seen.inner_text()), seen.inner_text()
     assert not p.errors, p.errors
 
+
+# ── v1.3.1: long device paths ─────────────────────────────────────────────
+
+MAC_PATH = ("IOService:/AppleARMPE/arm-io@10F00000/AppleT810xIO/ans@8E00000/AppleASCWrapV4/"
+            "iop-ans-nub/RTBuddy(ANS2)/RTBuddyService/AppleANS3NVMeController/NS_01@1")
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_long_device_path_is_cut_in_the_middle_on_one_line(page, width, layout):
+    p = _v131_page(page, width, layout)
+    _post(p.base, "/fake/control", {"action": "device_path", "entry_id": NAS_ID, "path": MAC_PATH})
+    cards = _open_nas(p, layout)
+    part = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] .c-where .w-path')
+    assert p.wait(lambda: part.count() == 1)
+    text = part.inner_text().strip()
+    assert "…" in text and text.startswith("IOService:/") and text.endswith("NS_01@1"), text
+    assert len(text) <= 26
+    assert part.get_attribute("title") == MAC_PATH
+    assert part.get_attribute("role") == "button"
+    m = part.evaluate("""(e) => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight)
+                                   || parseFloat(getComputedStyle(e).fontSize) * 1.4,
+                                   sw: e.scrollWidth, cw: e.clientWidth,
+                                   right: e.getBoundingClientRect().right,
+                                   card: e.closest('article.card').getBoundingClientRect().right })""")
+    assert m["h"] < m["line"] * 1.6, m
+    assert m["right"] <= m["card"], m
+    # Short paths stay as they are.
+    short = cards.locator(".c-where span:not(.w-path)").all_inner_texts()
+    assert all("…" not in s for s in short)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"v131-path-{layout}-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_tap_or_click_on_the_path_shows_it_whole_with_copy(page, width):
+    touch = width == 390
+    p = page(width=width, touch=touch)
+    p.card("NAS-01").wait_for()
+    _clip(p)
+    _post(p.base, "/fake/control", {"action": "device_path", "entry_id": NAS_ID, "path": MAC_PATH})
+    part = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] .c-where .w-path')
+    assert p.wait(lambda: part.count() == 1)
+    part.tap() if touch else part.click()
+    pop = p.frame.locator(".numpop")
+    pop.wait_for()
+    assert pop.locator(".cp-v").text_content() == MAC_PATH
+    box = pop.evaluate("e => e.getBoundingClientRect().toJSON()")
+    assert box["left"] >= 0 and box["right"] <= width, box
+    pop.locator("button.copy").click()
+    assert p.wait(lambda: pop.locator(".copied").is_visible())
+    assert p.page.evaluate("navigator.clipboard.readText()") == MAC_PATH
+    assert not p.errors, p.errors

@@ -203,6 +203,10 @@ function writeStored(key, value) {
 // the row's title, and a click or tap on the name shows it with Copy. Only
 // what is shown changes: entities, names and stored views keep the path.
 const MOUNT_CHARS = 10; // what the 68 px name column holds in the mono face
+// v1.3.1: a device path longer than this is cut in the middle on the where
+// line (a Mac's IOService:/AppleARMPE/... path), so it keeps to one line
+// beside the address at 390 px; the whole path on hover and tap.
+const PATH_CHARS = 26;
 
 function mountSegments(path) {
   return String(path).split('/').filter((x) => x !== '');
@@ -1429,7 +1433,7 @@ function cc() {
       // A Replica card says which library file it shows; it has no address.
       if (this.isReplica(c)) {
         if (c.kind === 'machine' || this.replicaMissing(c)) return [];
-        if (c.kind === 'filesystem') return [this.kindWord(c), c.fs.device, c.fs.fstype].filter(Boolean);
+        if (c.kind === 'filesystem') return [this.kindWord(c), this.pathPart(c.fs.device), c.fs.fstype].filter(Boolean);
         const file = (it.lab && it.lab.name) || '';
         if (c.kind === 'pool') return [this.kindWord(c), file].filter(Boolean);
         return [file];
@@ -1437,15 +1441,15 @@ function cc() {
       if (c.kind === 'machine') return [addr];
       // The App's agent: its cards as the App showed this machine's.
       if (this.isHaos(c)) {
-        if (c.kind === 'filesystem') return [this.kindWord(c), c.fs.device, c.fs.fstype].filter(Boolean);
+        if (c.kind === 'filesystem') return [this.kindWord(c), this.pathPart(c.fs.device), c.fs.fstype].filter(Boolean);
         if (c.kind === 'pool') return [this.kindWord(c), this.poolLayout(it)].filter(Boolean);
         const d = it.drive || {};
-        return [d.device_path, this.proto(d)].filter(Boolean);
+        return [this.pathPart(d.device_path), this.proto(d)].filter(Boolean);
       }
       // A filesystem or pool card starts with what it is; its pill names
       // the machine, as a drive card's does.
       if (c.kind === 'filesystem') {
-        return [this.kindWord(c), c.src === 'field' ? addr : null, c.fs.device, c.fs.fstype].filter(Boolean);
+        return [this.kindWord(c), c.src === 'field' ? addr : null, this.pathPart(c.fs.device), c.fs.fstype].filter(Boolean);
       }
       if (c.kind === 'pool') {
         const layout = this.poolLayout(it);
@@ -1453,8 +1457,21 @@ function cc() {
         return [this.kindWord(c), addr, layout].filter(Boolean);
       }
       const drive = it.drive || {};
-      if (c.src === 'field') return [addr, drive.device_path].filter(Boolean);
-      return [drive.device_path, this.proto(drive)].filter(Boolean);
+      if (c.src === 'field') return [addr, this.pathPart(drive.device_path)].filter(Boolean);
+      return [this.pathPart(drive.device_path), this.proto(drive)].filter(Boolean);
+    },
+    // A device path on the where line: as it is when short, else cut in
+    // the middle with the whole path behind it (v1.3.1).
+    pathPart(path) {
+      if (!path) return null;
+      const text = String(path);
+      return [...text].length > PATH_CHARS ? { t: midCut(text, PATH_CHARS), full: text } : text;
+    },
+    wherePath(w) {
+      return !!w && typeof w === 'object';
+    },
+    whereText(w) {
+      return this.wherePath(w) ? w.t : w;
     },
     proto(drive) {
       const dev = (drive.smart_data && drive.smart_data.device) || {};

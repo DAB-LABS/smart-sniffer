@@ -204,7 +204,7 @@
             </template>
           </div>
         </template>
-        <div class="c-where"><template x-for="(w, i) in where(c)" :key="i"><span x-text="w"></span></template></div>
+        <div class="c-where"><template x-for="(w, i) in where(c)" :key="i"><span :class="{ 'w-path': wherePath(w), bign: wherePath(w) }" :role="wherePath(w) ? 'button' : null" :tabindex="wherePath(w) ? 0 : null" :title="wherePath(w) ? w.full : null" :aria-label="wherePath(w) ? w.full + '. Show the full path' : null" x-text="whereText(w)" @click="wherePath(w) && showExact($event, w.full, w.full)" @keydown.enter.prevent="wherePath(w) && showExact($event, w.full, w.full)" @keydown.space.prevent="wherePath(w) && showExact($event, w.full, w.full)"></span></template></div>
         <template x-if="vitals(c).length">
           <div class="c-vitals"><template x-for="(v, i) in vitals(c)" :key="i"><span x-text="v"></span></template></div>
         </template>

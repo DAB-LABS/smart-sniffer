@@ -226,6 +226,8 @@ button.exit { background: none; border: 0; padding: 0; cursor: pointer; font: in
 
 .c-where { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); margin: 3px 0 0 18px; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
 .c-where span { overflow-wrap: anywhere; }
+/* v1.3.1: a long device path, cut in the middle, on one line */
+.c-where .w-path { white-space: nowrap; overflow-wrap: normal; cursor: pointer; }
 .c-vitals { font-family: var(--mono); font-size: 0.78rem; color: var(--grey); margin: 8px 0 0 18px; display: flex; flex-wrap: wrap; gap: 2px 16px; }
 /* A drive's stat row: a tiny uppercase label over each value, a hairline
    between tiles. A missing value takes its tile away and the row closes up.
