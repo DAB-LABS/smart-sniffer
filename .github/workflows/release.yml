@@ -8,7 +8,9 @@
 # 1. Checks out the code
 # 2. Cross-compiles for all supported platforms
 # 3. Generates SHA256 checksums
-# 4. Creates a GitHub Release with all artifacts attached
+# 4. Creates a GitHub Release with all artifacts attached; its agent block
+#    says "Update your agents" only when the agent changed since the
+#    previous release tag (.github/scripts/agent-changed.sh)
 
 name: Release
 
@@ -40,6 +42,10 @@ jobs:
       # version comment is the human readable part; bump both together.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history and its tags: the agent note compares this
+          # tag with the previous one.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -98,6 +104,37 @@ jobs:
             echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
 
+      # Only a release that changed the agent (agent/, install.sh,
+      # install.ps1) since the previous v* tag asks people to update their
+      # agents; any other says the agent is unchanged and how to install it
+      # on a new machine. No previous tag, or a failed compare: update.
+      - name: Agent note for this release
+        id: agent
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          MODE=$(bash .github/scripts/agent-changed.sh "$GITHUB_REF_NAME")
+          echo "agent: $MODE"
+          CMD="curl -sSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sudo bash"
+          {
+            echo "BLOCK<<AGENT_EOF"
+            if [ "$MODE" = unchanged ]; then
+              echo "### Agents"
+              echo "The agent is unchanged in this release. For a new machine, install it like this:"
+              echo '```bash'
+              echo "$CMD"
+              echo '```'
+            else
+              echo "### Update your agents"
+              echo "**Already have agents running?** Update them to match this release:"
+              echo '```bash'
+              echo "$CMD"
+              echo '```'
+              echo "The installer detects your existing configuration and offers to keep it -- just press Enter to upgrade in place."
+            fi
+            echo "AGENT_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         # v3.0.0 was purely the Node 20 to Node 24 runtime move; inputs are
         # unchanged from v2.
@@ -117,12 +154,7 @@ jobs:
 
             ---
 
-            ### Update your agents
-            **Already have agents running?** Update them to match this release:
-            ```bash
-            curl -sSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sudo bash
-            ```
-            The installer detects your existing configuration and offers to keep it -- just press Enter to upgrade in place.
+            ${{ steps.agent.outputs.BLOCK }}
 
             ---
 
