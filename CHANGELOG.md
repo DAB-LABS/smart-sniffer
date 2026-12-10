@@ -4,10 +4,17 @@ All notable changes to SMART Sniffer are documented here.
 
 ## v1.3.1 -- DRAFT, for owner approval (not released)
 
-Disk space rows in the Control Center now show names you can tell apart. Update from HACS and restart. The agent and the App are unchanged.
+**Integration only.** Update SMART Sniffer in HACS and restart Home Assistant. Your agents and the SMART Sniffer App do not need updating.
+
+Names you can tell apart in the Control Center, and a plain reason when a machine stops answering.
 
 ### Fixed
 - **Disk space rows show the mount's own name.** /Volumes/Backup reads "Backup", so two Mac volumes no longer both read "/Volumes...". When two names match, the folder above is added. Hover or tap a name for the full path.
+- **Long drive paths fit on one line.** A Mac's long IOService path is cut in the middle. Hover or tap it for the full path, with Copy.
+
+### Changed
+- **A machine that stops answering says why.** The card footer shows how long and the reason, such as "Host didn't reply in time" or "Host name not found". After a day the "as of" date turns amber. Hover or tap the footer for the time it stopped, the exact error and the address.
+- **One log line when an agent stops answering**, with its address and the reason, and one when it answers again.
 
 ## v1.3.0 -- 2026-12-09
 
