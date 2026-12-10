@@ -2,6 +2,13 @@
 
 All notable changes to SMART Sniffer are documented here.
 
+## v1.3.1 -- DRAFT, for owner approval (not released)
+
+Disk space rows in the Control Center now show names you can tell apart. Update from HACS and restart. The agent and the App are unchanged.
+
+### Fixed
+- **Disk space rows show the mount's own name.** /Volumes/Backup reads "Backup", so two Mac volumes no longer both read "/Volumes...". When two names match, the folder above is added. Hover or tap a name for the full path.
+
 ## v1.3.0 -- 2026-12-09
 
 A clear note when the SMART Sniffer App is removed, a Show in sidebar setting, and a smaller way to add replicas. Update from HACS and restart. The agent and the App are unchanged.
