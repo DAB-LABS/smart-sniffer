@@ -317,6 +317,10 @@ If you uninstall the SMART Sniffer App, its machine shows "The SMART Sniffer App
 
 On Home Assistant 2026.5 and later, Home Assistant stops refreshing its App list while no App entity is enabled, so the note can appear only after a restart.
 
+### When a machine stops answering
+
+Its cards say how long and why, such as "Host not reachable" or "Host didn't reply in time". Hover or tap that line for the exact error. A machine that comes back online is picked up within 10 minutes. To connect right away, open it in **Settings > Devices & services** and choose **Reload**.
+
 ### Adding machines
 
 The last card, **+**, adds a machine three ways: **Network** lists agents already found on your LAN and can scan an IP block for more (never asking for a password just to scan); **Add by hand** checks one host and port directly; **Replica** adds test drives.
