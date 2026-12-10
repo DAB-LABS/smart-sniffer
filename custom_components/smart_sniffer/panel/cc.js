@@ -184,6 +184,59 @@ function writeStored(key, value) {
   } catch (e) { /* not kept: the defaults next time */ }
 }
 
+// ── Mount labels (v1.3.1) ───────────────────────────────────────────────
+//
+// A disk space row has room for a short name only. A mount shows as its own
+// name, the last segment of its path (/Volumes/Backup reads "Backup", "/"
+// stays "/"); a name with no "/" (a Windows drive) stays as it is. When two
+// filesystems of one machine would read the same, each takes parent
+// segments until they differ ("disk1/Data", "disk2/Data"). The full path is
+// the row's title, and a click or tap on the name shows it with Copy. Only
+// what is shown changes: entities, names and stored views keep the path.
+const MOUNT_CHARS = 10; // what the 68 px name column holds in the mono face
+
+function mountSegments(path) {
+  return String(path).split('/').filter((x) => x !== '');
+}
+
+// path -> label, for every mount of one machine.
+function mountLabels(paths) {
+  const out = new Map();
+  const open = [];
+  [...new Set(paths.map(String))].forEach((p) => {
+    const segs = mountSegments(p);
+    if (!p.includes('/') || !segs.length) out.set(p, p);
+    else open.push({ p, segs, depth: 1 });
+  });
+  for (;;) {
+    const named = new Map();
+    open.forEach((x) => {
+      const label = x.segs.slice(-x.depth).join('/');
+      x.label = label;
+      named.set(label, (named.get(label) || 0) + 1);
+    });
+    // A label that clashes with a kept one (a drive letter, "/") counts too.
+    out.forEach((label) => { if (named.has(label)) named.set(label, named.get(label) + 1); });
+    const clash = open.filter((x) => named.get(x.label) > 1 && x.depth < x.segs.length);
+    if (!clash.length) break;
+    clash.forEach((x) => { x.depth += 1; });
+  }
+  // A label that still clashes (one name is all of another's path:
+  // "/Data" and "/a/Data") shows its whole path.
+  const final = new Map();
+  [...out.values(), ...open.map((x) => x.label)].forEach((l) => final.set(l, (final.get(l) || 0) + 1));
+  open.forEach((x) => out.set(x.p, final.get(x.label) > 1 ? x.p : x.label));
+  return out;
+}
+
+// Too long for its space: cut in the middle, so both ends stay.
+function midCut(text, max) {
+  const chars = [...String(text)];
+  if (chars.length <= max) return chars.join('');
+  const keep = max - 1;
+  return `${chars.slice(0, Math.ceil(keep / 2)).join('')}\u2026${chars.slice(chars.length - Math.floor(keep / 2)).join('')}`;
+}
+
 function parseBlock(text) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(String(text).trim());
   if (!m) return null;
@@ -2119,6 +2172,29 @@ function cc() {
     },
 
     // ── Disk space ──────────────────────────────────────────────────
+    // Every mount of the machine, for its labels (mountLabels): those on
+    // its drive and pool cards and its filesystem cards.
+    hostMounts(h) {
+      const d = h && this.hostData[h.id];
+      const paths = [];
+      ((d && d.items) || []).forEach((it) => (it.filesystems || []).forEach((f) => {
+        if (f && f.mountpoint) paths.push(f.mountpoint);
+      }));
+      ((d && d.filesystem_cards) || []).forEach((x) => {
+        if (x && x.filesystem && x.filesystem.mountpoint) paths.push(x.filesystem.mountpoint);
+      });
+      return paths;
+    },
+    mountLabel(c, f) {
+      const path = String((f && f.mountpoint) || '');
+      const paths = this.hostMounts(c && c.h);
+      if (!paths.includes(path)) paths.push(path);
+      return mountLabels(paths).get(path) || path;
+    },
+    // The label as the row shows it, cut in the middle when it is too long.
+    mountShown(c, f) {
+      return midCut(this.mountLabel(c, f), MOUNT_CHARS);
+    },
     spaces(c) {
       if (c.kind === 'filesystem') return [c.fs];
       return (c.it && c.it.filesystems) || [];

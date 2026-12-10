@@ -41,7 +41,9 @@ Assistant), app_gone (v1.3: the machine's SMART Sniffer App removed, as
 app_presence flags it; {"gone": false} clears it), repairs_fix (v1.3: the
 removed App's Repairs fix confirmed, which removes the entry), no_view
 (v1.3: the machine not loaded and never read this run, nothing kept),
-read_only (v1.3: the panel Store read only, as a newer build leaves it).
+read_only (v1.3: the panel Store read only, as a newer build leaves it),
+mounts (v1.3.1: the machine's filesystems replaced by {"mounts": [{"mountpoint":
+..., "on_drive": true to sit on its first drive card, "use_percent": n}]}).
 GET /fake/panels (v1.3): how many times Home Assistant's panel list changed
 since the reset, and the panel's sidebar title. The shell (host.html) polls
 it and rebuilds the panel, as Home Assistant's frontend does on every
@@ -528,6 +530,21 @@ class Backend:
             pd._built.pop(entry_id, None)
             await pd.views.async_remove(entry_id)
             pd.read_at[entry_id] = H.panel_data.utc_text()
+        elif action == "mounts" and coord is not None:
+            drives = [k for k in coord.data if not k.startswith("_")]
+            fss = []
+            for i, m in enumerate(body.get("mounts") or []):
+                pct = float(m.get("use_percent", 50))
+                fs = {"id": f"fs-m{i}", "uuid": f"0000000{i}-0000-4000-8000-00000000000{i}",
+                      "mountpoint": m["mountpoint"], "device": m.get("device", f"/dev/disk9s{i + 1}"),
+                      "fstype": m.get("fstype", "apfs"), "total_bytes": 1000000000000,
+                      "used_bytes": int(10000000000 * pct), "available_bytes": int(10000000000 * (100 - pct)),
+                      "use_percent": pct, "status": "ok"}
+                if m.get("on_drive") and drives:
+                    fs["drive_id"] = drives[0]
+                fss.append(fs)
+            coord.data = {**coord.data, "_filesystems": fss}
+            H.panel_data.panel_data(self.hass)._built.pop(entry_id, None)
         elif action == "read_only":
             # v1.3: the panel Store as a newer SMART Sniffer left it.
             pd = H.panel_data.panel_data(self.hass)

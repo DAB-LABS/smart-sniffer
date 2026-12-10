@@ -1,0 +1,112 @@
+{
+  "format": "smart-sniffer-replica",
+  "version": 1,
+  "name": "Mac SSD, several volumes",
+  "kind": "nvme",
+  "description": "A Mac's internal SSD with several mounted volumes under /Volumes, for checking how the Control Center names them.",
+  "origin": {
+    "type": "uploaded"
+  },
+  "meta": {
+    "model": "APPLE SSD AP0512Q",
+    "serial": "MOCK-MAC-0001",
+    "protocol": "NVMe",
+    "device_path": "/dev/disk4"
+  },
+  "smart": {
+    "smart_status": {
+      "passed": true
+    },
+    "nvme_smart_health_information_log": {
+      "critical_warning": 0,
+      "temperature": 41,
+      "available_spare": 100,
+      "available_spare_threshold": 10,
+      "percentage_used": 0,
+      "power_on_hours": 2210,
+      "power_cycles": 11,
+      "media_errors": 0,
+      "data_units_written": 9121094,
+      "data_units_read": 18242188
+    },
+    "model_name": "APPLE SSD AP0512Q",
+    "firmware_version": "5B2QGXA7",
+    "user_capacity": {
+      "blocks": 1953525168,
+      "bytes": 1000204886016
+    },
+    "nvme_total_capacity": 1000204886016
+  },
+  "devstat": {
+    "status": "not_applicable"
+  },
+  "filesystems": [
+    {
+      "id": "fs-mac00001",
+      "uuid": "mac00001-0000-4000-8000-000000000001",
+      "mountpoint": "/Volumes/Backup",
+      "device": "/dev/disk4p1",
+      "fstype": "apfs",
+      "total_bytes": 1000000000000,
+      "used_bytes": 940000000000,
+      "available_bytes": 60000000000,
+      "use_percent": 94.0,
+      "status": "ok"
+    },
+    {
+      "id": "fs-mac00002",
+      "uuid": "mac00002-0000-4000-8000-000000000002",
+      "mountpoint": "/Volumes/Media",
+      "device": "/dev/disk4p2",
+      "fstype": "apfs",
+      "total_bytes": 1000000000000,
+      "used_bytes": 940000000000,
+      "available_bytes": 60000000000,
+      "use_percent": 94.0,
+      "status": "ok"
+    },
+    {
+      "id": "fs-mac00003",
+      "uuid": "mac00003-0000-4000-8000-000000000003",
+      "mountpoint": "/Volumes/Photo Library 2019 to 2026",
+      "device": "/dev/disk4p3",
+      "fstype": "apfs",
+      "total_bytes": 1000000000000,
+      "used_bytes": 610000000000,
+      "available_bytes": 390000000000,
+      "use_percent": 61.0,
+      "status": "ok"
+    },
+    {
+      "id": "fs-mac00004",
+      "uuid": "mac00004-0000-4000-8000-000000000004",
+      "mountpoint": "/Volumes/disk1/Data",
+      "device": "/dev/disk4p4",
+      "fstype": "apfs",
+      "total_bytes": 1000000000000,
+      "used_bytes": 200000000000,
+      "available_bytes": 800000000000,
+      "use_percent": 20.0,
+      "status": "ok"
+    },
+    {
+      "id": "fs-mac00005",
+      "uuid": "mac00005-0000-4000-8000-000000000005",
+      "mountpoint": "/Volumes/disk2/Data",
+      "device": "/dev/disk4p5",
+      "fstype": "apfs",
+      "total_bytes": 1000000000000,
+      "used_bytes": 350000000000,
+      "available_bytes": 650000000000,
+      "use_percent": 35.0,
+      "status": "ok"
+    }
+  ],
+  "verdict": {
+    "state": "NO",
+    "severity": "none",
+    "reasons": [],
+    "rules_version": "0.9.0",
+    "at": "2026-10-18T00:00:00Z"
+  }
+}

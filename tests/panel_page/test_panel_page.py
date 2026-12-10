@@ -3233,7 +3233,8 @@ def test_every_filesystem_gets_a_pie_merged_or_on_its_own_card(page, width, touc
         if card.locator(".c-where").inner_text().startswith("Filesystem"):
             mounts.append(card.locator(".c-title").inner_text().strip())
         else:
-            mounts += [m.strip() for m in card.locator(".sp-mount").all_inner_texts()]
+            # v1.3.1: the row shows the mount's own name; its title is the path.
+            mounts += card.locator(".sp-mount").evaluate_all("(es) => es.map((e) => e.title)")
     assert titles == list(dict.fromkeys(mounts))
     assert not p.errors, p.errors
 
@@ -3716,3 +3717,166 @@ def test_the_full_plus_flow_still_lists_and_scans(page, width, layout):
     # The Replica pop-up cannot open meanwhile: its ghost is not there.
     assert p.frame.locator("button.card.ghost-rep").count() == 0
     assert not p.errors, p.errors
+
+
+# ── v1.3.1: mount names that can be told apart ───────────────────────────
+
+NAS_V131 = "01NAS00000000000000000000B"
+
+
+def _mounts(p, mounts, layout):
+    _post(p.base, "/fake/control", {"action": "mounts", "entry_id": NAS_V131, "mounts": mounts})
+    if layout == "machine":
+        sec = _section(p, "NAS-01")
+        if "folded" in (sec.get_attribute("class") or ""):
+            sec.locator("button.hh").click()
+    want = {m["mountpoint"] for m in mounts}
+    rows = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] .sp-mount')
+    assert p.wait(lambda: want <= set(_shown(rows))), _shown(rows)
+    p.page.wait_for_timeout(300)
+    return rows
+
+
+def _shown(rows):
+    """Full path -> the label the row shows, for every disk space row (read
+    at once, so a redraw cannot fall between two reads)."""
+    pairs = rows.evaluate_all("(es) => es.map((e) => [e.getAttribute('title'), e.textContent.trim()])")
+    return dict(pairs)
+
+
+def _no_overflow(p, rows, width):
+    boxes = rows.evaluate_all("(es) => es.map((e) => [e.getAttribute('title'), e.scrollWidth, e.clientWidth])")
+    for title, scroll, client in boxes:
+        assert scroll <= client, (title, scroll, client)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+
+
+def _v131_page(page, width, layout):
+    p = page(width=width, storage=LAYOUTS_V13[layout])
+    if layout == "machine":
+        _sections(p).first.wait_for()
+    else:
+        p.frame.locator("article.card").first.wait_for()
+    return p
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_mac_volumes_show_their_own_names(page, width, layout):
+    p = _v131_page(page, width, layout)
+    rows = _mounts(p, [{"mountpoint": "/Volumes/Backup", "on_drive": True, "use_percent": 94},
+                       {"mountpoint": "/Volumes/Media", "on_drive": True, "use_percent": 94},
+                       {"mountpoint": "/Volumes/Archive", "use_percent": 40}], layout)
+    shown = _shown(rows)
+    assert shown["/Volumes/Backup"] == "Backup" and shown["/Volumes/Media"] == "Media"
+    assert shown["/Volumes/Archive"] == "Archive"
+    # The two rows on the drive card both keep their Disk Usage link.
+    drive_rows = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] .space.linked .sp-row')
+    assert drive_rows.count() >= 2
+    assert drive_rows.locator("a.sp-exit").count() == drive_rows.count()
+    # The filesystem card's own title keeps the full path.
+    fs_card = p.frame.locator(f'article.card[data-card="{NAS_V131}|fs:fs-m2"]')
+    assert fs_card.locator("h3.c-title").inner_text().strip() == "/Volumes/Archive"
+    _no_overflow(p, rows, width)
+    assert not p.errors, p.errors
+    p.shot(f"v131-volumes-{layout}-{width}")
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_same_last_names_take_parent_segments(page, width, layout):
+    p = _v131_page(page, width, layout)
+    rows = _mounts(p, [{"mountpoint": "/disk1/Data", "on_drive": True},
+                       {"mountpoint": "/disk2/Data"},
+                       {"mountpoint": "/mnt/data"},
+                       {"mountpoint": "/"},
+                       {"mountpoint": "/home", "on_drive": True}], layout)
+    shown = _shown(rows)
+    assert shown["/disk1/Data"] == "disk1/Data" and shown["/disk2/Data"] == "disk2/Data"
+    assert shown["/mnt/data"] == "data" and shown["/"] == "/" and shown["/home"] == "home"
+    _no_overflow(p, rows, width)
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_windows_drives_stay_and_long_names_are_cut_in_the_middle(page, width, layout):
+    p = _v131_page(page, width, layout)
+    long = "/Volumes/A very long volume name for testing"
+    rows = _mounts(p, [{"mountpoint": "C:\\", "on_drive": True}, {"mountpoint": "D:\\"},
+                       {"mountpoint": long, "on_drive": True}], layout)
+    shown = _shown(rows)
+    assert shown["C:\\"] == "C:\\" and shown["D:\\"] == "D:\\"
+    cut = shown[long]
+    assert "\u2026" in cut and not cut.endswith("\u2026") and not cut.startswith("\u2026")
+    assert cut.startswith("A ver") and cut.endswith("ting") and len(cut) <= 10
+    _no_overflow(p, rows, width)
+    p.shot(f"v131-long-{layout}-{width}")
+    assert not p.errors, p.errors
+
+
+def test_a_tap_on_a_name_shows_the_full_path_on_a_phone(page):
+    p = page(width=390, touch=True)
+    p.frame.locator("article.card").first.wait_for()
+    _mounts(p, [{"mountpoint": "/Volumes/A very long volume name for testing", "on_drive": True},
+                {"mountpoint": "/Volumes/Backup", "on_drive": True}], "all")
+    row = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] '
+                          '.sp-mount[title="/Volumes/A very long volume name for testing"]')
+    row.tap()
+    pop = p.frame.locator(".numpop")
+    pop.wait_for()
+    assert pop.locator(".cp-v").inner_text().strip() == "/Volumes/A very long volume name for testing"
+    box = _box(pop)
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+    p.shot("v131-tap-390")
+    # Details lists every path in full too.
+    card = p.frame.locator(f'article.card[data-card^="{NAS_V131}"]').filter(has=p.frame.locator(".space.linked")).first
+    p.frame.locator("body").tap(position={"x": 5, "y": 5})
+    card.locator("button.chev").tap()
+    lines = card.locator(".fs-line .mono").all_inner_texts()
+    assert "/Volumes/A very long volume name for testing" in lines and "/Volumes/Backup" in lines
+    assert not p.errors, p.errors
+
+
+def test_the_full_path_is_the_hover_title_and_keyboard_opens_it(page):
+    p = page()
+    p.frame.locator("article.card").first.wait_for()
+    _mounts(p, [{"mountpoint": "/Volumes/Backup", "on_drive": True},
+                {"mountpoint": "/Volumes/Media", "on_drive": True}], "all")
+    row = p.frame.locator(f'article.card[data-card^="{NAS_V131}"] .sp-mount[title="/Volumes/Backup"]')
+    assert row.inner_text().strip() == "Backup"
+    row.focus()
+    p.page.keyboard.press("Enter")
+    pop = p.frame.locator(".numpop")
+    pop.wait_for()
+    assert pop.locator(".cp-v").inner_text().strip() == row.get_attribute("title")
+    assert not p.errors, p.errors
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_mac_volumes_replica_shows_names_that_differ(page, width):
+    """tests/fixtures/replica/mac-volumes.json, uploaded and added: the case
+    from the owner's screenshot (two /Volumes rows at 94%) as a Replica."""
+    p = page(width=width)
+    _open_plus(p)
+    p.frame.locator(".ghost-open input[type=file]").set_input_files(
+        str(ROOT / "tests" / "fixtures" / "replica" / "mac-volumes.json"))
+    row = _rep_row(p, "Mac SSD, several volumes")
+    row.wait_for()
+    assert row.locator("input").is_checked()
+    p.frame.get_by_role("button", name=re.compile(r"^Add \d")).click()
+    card = p.frame.locator("article.card", has_text="APPLE SSD AP0512Q").first
+    card.wait_for()
+    rows = card.locator(".sp-mount")
+    assert p.wait(lambda: rows.count() == 3), card.inner_text()
+    shown = _shown(rows)
+    assert shown["/Volumes/Backup"] == "Backup" and shown["/Volumes/Media"] == "Media"
+    cut = shown["/Volumes/Photo Library 2019 to 2026"]
+    assert "…" in cut and cut.startswith("Photo") and cut.endswith("2026")
+    assert "and 2 more" in card.inner_text()
+    _no_overflow(p, rows, width)
+    card.locator("button.chev").click()
+    lines = card.locator(".fs-line .mono").all_inner_texts()
+    assert "/Volumes/disk1/Data" in lines and "/Volumes/disk2/Data" in lines
+    assert not p.errors, p.errors
+    p.shot(f"v131-mac-replica-{width}")
