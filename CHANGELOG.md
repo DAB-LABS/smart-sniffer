@@ -16,6 +16,7 @@ Crucial SSDs are now checked, and a short NVMe temperature warning no longer rea
 ### Changed
 - **Each NVMe critical warning has its own reason**, such as "NVMe critical warning: reliability degraded (0x04)".
 - **By machine: cards no longer repeat the machine name.** Rename a machine from its section header.
+- **Cards show every filesystem and every problem.** Nothing is hidden behind "and N more".
 
 ### Upgrade notes
 - "NVMe critical warning flag set (0x..)" now reads "NVMe critical warning: <reason> (0x..)", and a temperature-only warning no longer adds "SMART overall status: FAILED". Update automations that match the old text.

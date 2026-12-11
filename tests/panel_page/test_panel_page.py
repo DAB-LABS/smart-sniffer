@@ -3872,12 +3872,14 @@ def test_the_mac_volumes_replica_shows_names_that_differ(page, width):
     card = p.frame.locator("article.card", has_text="APPLE SSD AP0512Q").first
     card.wait_for()
     rows = card.locator(".sp-mount")
-    assert p.wait(lambda: rows.count() == 3), card.inner_text()
+    # v1.4.0: every volume has its row; nothing hides behind "and N more".
+    assert p.wait(lambda: rows.count() == 5), card.inner_text()
     shown = _shown(rows)
     assert shown["/Volumes/Backup"] == "Backup" and shown["/Volumes/Media"] == "Media"
     cut = shown["/Volumes/Photo Library 2019 to 2026"]
     assert "…" in cut and cut.startswith("Photo") and cut.endswith("2026")
-    assert "and 2 more" in card.inner_text()
+    assert " more" not in card.locator(".space").inner_text()
+    _all_inside(card, card.locator(".sp-row"))
     _no_overflow(p, rows, width)
     card.locator("button.chev").click()
     lines = card.locator(".fs-line .mono").all_inner_texts()
@@ -4263,3 +4265,99 @@ def test_a_reliability_warning_keeps_the_failed_badge(page):
     assert p.wait(lambda: card.locator(".h-fail").count() == 1)
     assert "FAILED" in card.locator(".h-fail").inner_text()
     assert not p.errors, p.errors
+
+
+
+# ── v1.4.0: cards show every disk space row and every problem ───────────────
+
+
+def _all_inside(card, items):
+    """Every item is drawn (has a box), and sits inside its card."""
+    c = card.bounding_box()
+    boxes = items.evaluate_all("(es) => es.map((e) => e.getBoundingClientRect().toJSON())")
+    assert boxes
+    for b in boxes:
+        assert b["width"] > 0 and b["height"] > 0, b
+        assert b["left"] >= c["x"] - 0.5 and b["right"] <= c["x"] + c["width"] + 0.5, (b, c)
+        assert b["top"] >= c["y"] - 0.5 and b["bottom"] <= c["y"] + c["height"] + 0.5, (b, c)
+
+
+def _footer_and_icons_in_place(card):
+    """The footer ends the card, and the title line keeps its link icon."""
+    c = card.bounding_box()
+    foot = card.locator(".c-foot").bounding_box()
+    assert foot is not None and abs((foot["y"] + foot["height"]) - (c["y"] + c["height"])) < 16, (foot, c)
+    icon = card.locator(".exit-slot .exit")
+    if icon.count():
+        title = card.locator("h3.c-title").bounding_box()
+        b = icon.first.bounding_box()
+        assert b["x"] + b["width"] <= c["x"] + c["width"]
+        assert b["y"] < title["y"] + title["height"], (b, title)
+
+
+MANY_MOUNTS = [
+    {"mountpoint": "/", "on_drive": True, "use_percent": 41},
+    {"mountpoint": "/home", "on_drive": True, "use_percent": 63},
+    {"mountpoint": "/var/lib/docker", "on_drive": True, "use_percent": 82},
+    {"mountpoint": "/Volumes/Backup", "on_drive": True, "use_percent": 94},
+    {"mountpoint": "/Volumes/Media", "on_drive": True, "use_percent": 91},
+    {"mountpoint": "/Volumes/Photo Library 2019 to 2026", "on_drive": True, "use_percent": 77},
+    {"mountpoint": "/srv/archive/old-projects", "on_drive": True, "use_percent": 12},
+    {"mountpoint": "/mnt/scratch", "on_drive": True, "use_percent": 99},
+    {"mountpoint": "/boot/efi", "on_drive": True, "use_percent": 5},
+]
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_drive_card_shows_every_disk_space_row(page, width, layout):
+    p = _v131_page(page, width, layout)
+    rows = _mounts(p, MANY_MOUNTS, layout)
+    assert set(_shown(rows)) == {m["mountpoint"] for m in MANY_MOUNTS}
+    card = p.frame.locator(f'article.card[data-card^="{NAS_V131}"]', has=p.frame.locator(".space .sp-row")).first
+    assert card.locator(".sp-row").count() == len(MANY_MOUNTS)
+    assert card.locator(".sp-more").count() == 0 and " more" not in card.locator(".space").inner_text()
+    # Each row keeps its Disk Usage link.
+    assert card.locator(".sp-row a.sp-exit").count() == len(MANY_MOUNTS)
+    _all_inside(card, card.locator(".sp-row"))
+    _all_inside(card, card.locator(".sp-row a.sp-exit"))
+    _footer_and_icons_in_place(card)
+    _no_overflow(p, rows, width)
+    assert not p.errors, p.errors
+    p.shot(f"v140-every-mount-{layout}-{width}")
+
+
+MANY_PROBLEMS = ["Reallocated sectors", "Pending sectors", "Offline uncorrectable", "Reported uncorrectable",
+                 "Command timeout", "Reallocated events", "Spin retries"]
+
+
+@pytest.mark.parametrize("layout", ["all", "machine"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_card_needing_attention_shows_every_problem(page, width, layout):
+    p = _v131_page(page, width, layout)
+    _post(p.base, "/fake/control", {"action": "drive", "entry_id": NAS_ID,
+                                    "fixture": "v140/agent_ata_many_problems.json"})
+    if layout == "machine":
+        sec = _section(p, "NAS-01")
+        sec.wait_for()
+        if "folded" in (sec.get_attribute("class") or ""):
+            sec.locator("button.hh").click()
+    card = p.frame.locator("article.card", has_text="FIXTURE MANY PROBLEMS HDD").first
+    card.wait_for()
+    rows = card.locator(".hbox .pw-row")
+    assert p.wait(lambda: rows.count() == len(MANY_PROBLEMS))
+    assert [t.strip() for t in rows.locator(".lb").all_inner_texts()] == MANY_PROBLEMS
+    assert card.locator(".pw-more").count() == 0 and " more" not in card.locator(".hbox").inner_text()
+    _all_inside(card, rows)
+    widths = rows.evaluate_all("(es) => es.map((e) => [e.scrollWidth, e.clientWidth])")
+    assert all(sw <= cw for sw, cw in widths), widths
+    _footer_and_icons_in_place(card)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    # Details still opens in place of the rows, and closes back to all of them.
+    card.locator("button.chev").click()
+    card.locator(".hbox .details").wait_for()
+    assert rows.count() == 0
+    card.locator("button.chev").click()
+    assert p.wait(lambda: rows.count() == len(MANY_PROBLEMS))
+    assert not p.errors, p.errors
+    p.shot(f"v140-every-problem-{layout}-{width}")

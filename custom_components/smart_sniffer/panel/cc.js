@@ -2226,12 +2226,6 @@ function cc() {
       if (c.kind === 'filesystem') return [c.fs];
       return (c.it && c.it.filesystems) || [];
     },
-    spaceShown(c) {
-      return this.spaces(c).slice(0, 3);
-    },
-    spaceMore(c) {
-      return Math.max(0, this.spaces(c).length - 3);
-    },
     pct(f) {
       return Math.round(Number(f.use_percent) || 0);
     },
