@@ -403,11 +403,17 @@ def normalize_store(data: Any) -> dict[str, Any]:
         data = {}
     announced = data.get("announced")
     held = data.get("held")
+    # v1.4.0: the Attention hold per drive (attention.hold_update), kept in
+    # the same Store so a restart keeps it.
+    hold = data.get("hold")
     return {
         "announced": [r for r in announced if isinstance(r, str)]
         if isinstance(announced, list)
         else [],
         "held": {k: dict(v) for k, v in held.items() if isinstance(k, str) and isinstance(v, dict)}
         if isinstance(held, dict)
+        else {},
+        "hold": {k: dict(v) for k, v in hold.items() if isinstance(k, str) and isinstance(v, dict)}
+        if isinstance(hold, dict)
         else {},
     }

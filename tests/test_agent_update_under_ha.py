@@ -149,3 +149,21 @@ def test_the_update_notice_strings():
             assert key in issue["title"] + issue["description"]
         assert "Agent Update" in issue["description"]
         assert strings["entity"]["update"]["agent"]["name"] == "Agent Update"
+
+
+def test_an_agent_newer_than_the_latest_is_quiet(monkeypatch):
+    """Owner Q8 (v1.4.0): the App ships agent 1.4.0 (the same agent, stamped
+    with the release tag) while LATEST_AGENT_VERSION stays 1.0.0. No update
+    is offered and no repair is raised, for the App's entry or any other."""
+    assert const.LATEST_AGENT_VERSION == "1.0.0"
+    entity = _entity({"version": "1.4.0", "os": "linux"})
+    assert entity.latest_version == entity.installed_version == "1.4.0"
+    assert entity.state == "off"
+    coord, issues = _coord(monkeypatch)
+    coord._check_agent_version("0.9.2", {"hostname": "nas-01"})
+    assert issues
+    coord._check_agent_version("1.4.0", {"hostname": "nas-01"})
+    assert issues == {}
+    coord, issues = _coord(monkeypatch, _entry(source="hassio", app_slug="x_smart_sniffer_agent"))
+    coord._check_agent_version("1.4.0", {"hostname": APP})
+    assert issues == {}

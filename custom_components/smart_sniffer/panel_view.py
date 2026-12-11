@@ -324,7 +324,10 @@ _REASON_LABELS: dict[str, tuple[str, str]] = {
     "Spin Retry Count": ("spin_retries", "warn"),
     "Command Timeout": ("cmd_timeout", "warn"),
     "NVMe media errors": ("media_errors", "crit"),
+    "Current Pending ECC Count": ("pending", "warn"),
 }
+# The (ID, name) aliases (attention.ATA_ALIASES), refreshed below.
+_ALIASES: set[tuple[int, str]] = set()
 # Thresholds named in the expectations, refreshed from the module.
 _THRESHOLDS = {"spare_warn_below": 20, "wear_warn_at": 90}
 
@@ -343,6 +346,16 @@ def _build_reason_table(attention: Any) -> None:
         for name, label in table.items():
             key = names_to_key.get(name) or re.sub(r"[^a-z0-9]+", "_", str(label).lower()).strip("_")
             _REASON_LABELS[str(label)] = (key, mark)
+    # v1.4.0: the (ID, name) aliases mark the row of their attribute id.
+    aliases = getattr(attention, "ATA_ALIASES", None)
+    ids_to_key = {attr_id: key for key, _, _names, attr_id in _ATA_ROWS if attr_id is not None}
+    if isinstance(aliases, dict):
+        _ALIASES.clear()
+        _ALIASES.update(aliases)
+        for (attr_id, _name), (label, severity, *_rest) in aliases.items():
+            key = ids_to_key.get(attr_id)
+            if key and str(label) not in _REASON_LABELS:
+                _REASON_LABELS[str(label)] = (key, "crit" if severity == "critical" else "warn")
     media = getattr(attention, "LABEL_NVME_MEDIA_ERRORS", None)
     if isinstance(media, str):
         _REASON_LABELS.setdefault("NVMe media errors", ("media_errors", "crit"))
@@ -387,6 +400,15 @@ def classify_reason(reason: str) -> dict[str, Any] | None:
     tail = f", {_DEVSTAT_SUFFIX}" if devstat else ""
     if text.startswith("SMART overall status"):
         return {"key": "smart_status", "mark": "crit", "expect": None, "value": "FAILED"}
+    # v1.4.0: one reason per bit, "NVMe critical warning: <what> (0x..)";
+    # the temperature warning (held 24 h) is a warn mark, every other a crit.
+    match = re.match(r"NVMe critical warning: (.+) \((0x[0-9a-fA-F]+)\)$", text)
+    if match:
+        temperature = match.group(1).startswith("temperature outside")
+        return {"key": "critical_warning", "mark": "warn" if temperature else "crit",
+                "expect": "held 24 h" if match.group(1).startswith("temperature")
+                else "expected 0x00", "value": match.group(2)}
+    # The 1.3.1 form, as a view stored by an older build has it.
     match = re.match(r"NVMe critical warning flag set \((0x[0-9a-fA-F]+)\)", text)
     if match:
         return {"key": "critical_warning", "mark": "crit", "expect": "expected 0x00",
@@ -602,7 +624,7 @@ def _data_rows(drive: dict[str, Any], smart: dict[str, Any], protocol: str | Non
             continue
         gaps[base] = (dkey, dname, note, value, reading)
 
-    for key, name, names, _attr_id in _ATA_ROWS:
+    for key, name, names, attr_id in _ATA_ROWS:
         if key == "wear":
             attr = _usable_wear(table)
             value = _int(attr.get("value")) if attr else None
@@ -612,6 +634,9 @@ def _data_rows(drive: dict[str, Any], smart: dict[str, Any], protocol: str | Non
                 rows.append(_ghost(key, name, gaps[key][2]))
         else:
             attr = next((a for a in table if a.get("name") in names), None)
+            if attr is None and attr_id is not None:
+                # v1.4.0: a family's own name for this attribute id.
+                attr = next((a for a in table if (attr_id, a.get("name")) in _ALIASES), None)
             value = _decode_raw(str(attr.get("name")), attr.get("raw")) if attr else None
             if value is not None:
                 rows.append(_row(key, name, _fmt(value)))
@@ -915,7 +940,8 @@ def build_items(host_key: str, drives: dict[str, dict[str, Any]],
         payload = payload if isinstance(payload, dict) else {}
         # The drive as the agent sent it; the merged Device Statistics stay
         # on the working copy the rules and the view read.
-        drive = {k: v for k, v in payload.items() if k != DEVSTAT_KEY}
+        drive = {k: v for k, v in payload.items()
+                 if k not in (DEVSTAT_KEY, getattr(_attention, "HOLD_KEY", None))}
         if "smart_data" not in drive:
             # A drive whose read failed is kept as its summary, unjudged.
             items.append({"type": "drive", "id": str(drive_id), "drive": drive, "verdict": None,

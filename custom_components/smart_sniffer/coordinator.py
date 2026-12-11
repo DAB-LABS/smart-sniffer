@@ -70,11 +70,13 @@ from homeassistant.helpers.issue_registry import (
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .agent_identity import ENTRY_AGENT_HOSTNAME, identity_changes, norm_host
 from .agent_update import agent_behind
 from .agent_version import agent_is_outdated, display_version
 from .attention import (
+    HOLD_KEY,
     SEVERITY_CRITICAL,
     STATE_MAYBE,
     STATE_NO,
@@ -83,6 +85,8 @@ from .attention import (
     drive_log_name,
     evaluate_attention,
     get_thresholds,
+    hold_flags,
+    hold_update,
 )
 from .const import (
     AGENT_INSTALL_URL,
@@ -530,6 +534,7 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         poll_failure.note_success(self.hass, self.config_entry.entry_id, self.host, self.port, _LOGGER)
         self._store_identity(health, drives_list)
         self._merge_devstat(result)
+        self._apply_hold(result)
         await self._handle_attention_notifications(result)
         self._handle_pool_notifications(
             result.get(POOLS_KEY), result.get(POOLS_MISSING_KEY)
@@ -596,6 +601,35 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if changed:
             self._save_devstat()
 
+    def _utcnow(self) -> Any:
+        """Now, for the Attention hold (a hook the tests move)."""
+        return dt_util.utcnow()
+
+    def _apply_hold(self, result: dict[str, Any]) -> None:
+        """The 24 h Attention hold (v1.4.0, #78 and #82): update each drive's
+        record from this poll, keep it in the devstat Store (a restart or a
+        reload keeps it), and put what is held now on the drive as HOLD_KEY,
+        which every evaluate_attention caller reads. Only after a poll that
+        answered: a failed poll raises before this."""
+        hold = self._devstat.setdefault("hold", {})
+        now = self._utcnow()
+        changed = False
+        for drive_id, drive_data in result.items():
+            if drive_id.startswith("_") or not isinstance(drive_data, dict):
+                continue
+            old = hold.get(drive_id)
+            new = hold_update(old, drive_data, now)
+            if new:
+                if new != old:
+                    hold[drive_id] = new
+                    changed = True
+            elif old is not None:
+                del hold[drive_id]
+                changed = True
+            drive_data[HOLD_KEY] = hold_flags(new, now)
+        if changed:
+            self._save_devstat()
+
     def _save_devstat(self, delay: float = STORE_SAVE_DELAY) -> None:
         if self._store is not None:
             self._store.async_delay_save(lambda: self._devstat, delay)
@@ -624,6 +658,8 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._prev_state.pop(identifier, None)
             self._prev_reasons.pop(identifier, None)
         changed = self._devstat["held"].pop(identifier, None) is not None
+        if self._devstat.setdefault("hold", {}).pop(identifier, None) is not None:
+            changed = True
         announced = forget_serial(self._devstat["announced"], serial)
         if announced != self._devstat["announced"]:
             self._devstat["announced"] = announced
@@ -828,10 +864,16 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug(
                 "SMART Sniffer: %d drive(s) no longer present, cleaning up", len(removed)
             )
+        hold_changed = False
         for drive_id in removed:
             del self._prev_state[drive_id]
             self._prev_reasons.pop(drive_id, None)
             pn_dismiss(self.hass, _notif_id(drive_id))
+            # Its Attention hold goes too (v1.4.0).
+            if self._devstat.setdefault("hold", {}).pop(drive_id, None) is not None:
+                hold_changed = True
+        if hold_changed:
+            self._save_devstat()
 
 
 class AgentHealthCoordinator(DataUpdateCoordinator[dict[str, Any]]):

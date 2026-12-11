@@ -34,7 +34,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .attention import _has_usable_smart_data, coerce_smart_data
+from .attention import (
+    NVME_CW_TEMPERATURE,
+    SEVERITY_CRITICAL,
+    _has_usable_smart_data,
+    ata_count,
+    ata_match,
+    coerce_smart_data,
+    nvme_critical_warning,
+)
 from .const import CONF_FORCE_UPDATE, CONF_TOKEN, DEFAULT_FORCE_UPDATE, DOMAIN
 from .device_naming import agent_device_info, drive_device_info
 from .entity_plan import (
@@ -70,6 +78,12 @@ def _evaluate_health(drive_data: dict[str, Any]) -> bool | None:
     Checks the drive's own SMART pass/fail verdict plus the NVMe
     critical_warning bitmask. Returns None when no usable SMART data is
     present — HA renders this as "Unknown" rather than a misleading "OK".
+
+    v1.4.0: an NVMe temperature warning alone (bit 0x02, and smartctl's
+    FAILED that comes with it) is not a problem; Attention carries it (#78).
+    Every other bit is. ATA counters go through Attention's resolver, so a
+    family's own names count (#82, and SK hynix Retired_Block_Count, #27);
+    only critical labels count, so the Crucial/ATP ECC count never does.
     """
     # Unusable payload yields {}, which the gate below turns into None
     # (unknown), exactly as the inline coercion did.
@@ -79,40 +93,47 @@ def _evaluate_health(drive_data: dict[str, Any]) -> bool | None:
     if not _has_usable_smart_data(smart_data):
         return None
 
+    nvme_log = smart_data.get("nvme_smart_health_information_log", {})
+    cw = nvme_critical_warning(nvme_log) if nvme_log else 0
+
     # Official SMART pass/fail.
     smart_status = smart_data.get("smart_status", {})
-    if isinstance(smart_status, dict) and not smart_status.get("passed", True):
+    if (isinstance(smart_status, dict) and not smart_status.get("passed", True)
+            and not (nvme_log and cw == NVME_CW_TEMPERATURE)):
         return False
 
     # NVMe critical_warning bitmask.
-    nvme_log = smart_data.get("nvme_smart_health_information_log", {})
     if nvme_log:
-        if nvme_log.get("critical_warning", 0) != 0:
-            return False
-        return True
+        return not cw & ~NVME_CW_TEMPERATURE
 
-    # Belt-and-suspenders: check ATA critical thresholds even if SMART passed.
-    CRITICAL_ATA: dict[str, int] = {
-        "Reallocated_Sector_Ct":     1,
-        "Current_Pending_Sector":    1,
-        "Current_Pending_Sector_Ct": 1,
-        "Total_Pending_Sectors":     1,
-        "Reported_Uncorrect":        1,
-        "Offline_Uncorrectable":     1,
-        "Total_Offl_Uncorrectabl":   1,
-        "Uncorrectable_Error_Cnt":   1,
-        "Reallocated_Event_Count":   1,
-    }
+    # Belt-and-suspenders: check ATA critical counters even if SMART passed.
     ata_attrs = (smart_data.get("ata_smart_attributes") or {}).get("table", [])
     for attr in ata_attrs:
-        threshold = CRITICAL_ATA.get(attr.get("name", ""))
-        if threshold is not None:
+        if not isinstance(attr, dict):
+            continue
+        if attr.get("name") == "Reallocated_Event_Count":
             raw = attr.get("raw", {})
             raw_value = raw.get("value", 0) if isinstance(raw, dict) else 0
-            if isinstance(raw_value, (int, float)) and raw_value >= threshold:
+            if isinstance(raw_value, (int, float)) and raw_value >= 1:
                 return False
+            continue
+        match = ata_match(attr)
+        if match is None or match[1] != SEVERITY_CRITICAL:
+            continue
+        value = ata_count(attr, match[2]) if match[2] else _raw(attr)
+        if value is not None and value >= 1:
+            return False
 
     return True
+
+
+def _raw(attr: dict[str, Any]) -> float | None:
+    """raw.value of a name-map row, as Health always read it."""
+    raw = attr.get("raw", {})
+    raw_value = raw.get("value", 0) if isinstance(raw, dict) else 0
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+        return None
+    return raw_value
 
 
 async def async_setup_entry(

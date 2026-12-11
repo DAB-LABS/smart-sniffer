@@ -102,6 +102,7 @@
         "description": "Un seuil est la valeur que ce lecteur est autorisé à atteindre avant de déclencher une alerte.\nDéfinissez le nombre de dégâts sur sa valeur actuelle pour accepter les dégâts que vous connaissez déjà et être informé uniquement s'ils s'aggravent. L'usure et les pièces de rechange sont censées bouger, alors laissez celles qui sont proches de leurs valeurs par défaut.\nTapez la valeur par défaut pour effacer un seuil.",
         "data": {
           "Command Timeout": "Expiration du délai de commande",
+          "Current Pending ECC Count": "Nombre ECC en attente",
           "Current Pending Sector Count": "Nombre actuel de secteurs en attente",
           "NVMe Media Errors": "Erreurs de support NVMe",
           "NVMe Spare Warn Below": "Avertissement de rechange NVMe ci-dessous",
@@ -116,6 +117,7 @@
         },
         "data_description": {
           "Command Timeout": "Actuellement : **{command_timeout}**\nPar défaut : {command_timeout_default}",
+          "Current Pending ECC Count": "Actuellement : **{current_pending_ecc_count}**\nPar défaut : {current_pending_ecc_count_default}",
           "Current Pending Sector Count": "Actuellement : **{current_pending_sector_count}**\nPar défaut : {current_pending_sector_count_default}",
           "NVMe Media Errors": "Actuellement : **{nvme_media_errors}**\nPar défaut : {nvme_media_errors_default}",
           "NVMe Spare Warn Below": "Actuellement : **{nvme_spare_warn_below}**\nPar défaut : {nvme_spare_warn_below_default}",

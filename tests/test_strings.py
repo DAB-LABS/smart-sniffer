@@ -244,7 +244,7 @@ def test_threshold_descriptions_are_two_lines(att):
     """"Currently" in bold on one line, the default on the next, rendered by
     <ha-markdown breaks> at the declared floor's frontend and on dev."""
     form = _load("strings.json")["options"]["step"]["threshold_form"]["data_description"]
-    assert len(form) == 12
+    assert len(form) == 13
     for label, text in form.items():
         slug = att.threshold_slug(label)
         assert text == f"Currently: **{{{slug}}}**\nDefault: {{{slug}_default}}", label

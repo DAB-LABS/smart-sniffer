@@ -45,6 +45,7 @@ from .attention import (
     compose_reasons_text,
     evaluate_attention,
     get_thresholds,
+    pending_is_ecc,
 )
 from .const import CONF_FORCE_UPDATE, DEFAULT_FORCE_UPDATE, DOMAIN, FILESYSTEMS_KEY
 from .extract import (  # noqa: F401 - re-exported under the names they always had
@@ -492,6 +493,12 @@ class SmartSnifferSensor(CoordinatorEntity[SmartSnifferCoordinator], SensorEntit
 
         # Non-zero triggers (ATA + NVMe critical_warning/media_errors).
         if value is not None and isinstance(value, (int, float)) and value > 0:
+            # The Crucial/ATP ECC count behind Current Pending Sector Count is
+            # a warning, not a critical (v1.4.0, #82).
+            if key == "current_pending_sector_count" and pending_is_ecc(
+                self.coordinator.data.get(self._drive_id, {})
+            ):
+                return _ALERT_ICON_WARNING
             if key in _CRITICAL_SENSOR_KEYS:
                 return _ALERT_ICON_CRITICAL
             if key in _WARNING_SENSOR_KEYS:

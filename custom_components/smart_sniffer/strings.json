@@ -102,6 +102,7 @@
         "description": "A threshold is the value this drive is allowed to reach before it alerts.\nSet a damage count to its current reading to accept damage you already know about and be told only if it gets worse. Wear and spare are meant to move, so leave those near their defaults.\nType the default to clear a threshold.",
         "data": {
           "Command Timeout": "Command Timeout",
+          "Current Pending ECC Count": "Current Pending ECC Count",
           "Current Pending Sector Count": "Current Pending Sector Count",
           "NVMe Media Errors": "NVMe Media Errors",
           "NVMe Spare Warn Below": "NVMe Spare Warn Below",
@@ -116,6 +117,7 @@
         },
         "data_description": {
           "Command Timeout": "Currently: **{command_timeout}**\nDefault: {command_timeout_default}",
+          "Current Pending ECC Count": "Currently: **{current_pending_ecc_count}**\nDefault: {current_pending_ecc_count_default}",
           "Current Pending Sector Count": "Currently: **{current_pending_sector_count}**\nDefault: {current_pending_sector_count_default}",
           "NVMe Media Errors": "Currently: **{nvme_media_errors}**\nDefault: {nvme_media_errors_default}",
           "NVMe Spare Warn Below": "Currently: **{nvme_spare_warn_below}**\nDefault: {nvme_spare_warn_below_default}",

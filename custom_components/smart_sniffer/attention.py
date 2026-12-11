@@ -35,6 +35,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from datetime import datetime, timedelta
 from typing import Any
 
 from .devstat import devstat_gap_readings, effective_devstat, with_devstat_suffix
@@ -84,6 +86,129 @@ _WARNING_ATA: dict[str, str] = {
     "Spin_Retry_Count":        "Spin Retry Count",
     "Command_Timeout":         "Command Timeout",
 }
+
+# ---------------------------------------------------------------------------
+# (ID, name) aliases (v1.4.0, #82)
+# ---------------------------------------------------------------------------
+# Some families name the attributes above their own way: Crucial/Micron call
+# ID 5 Reallocate_NAND_Blk_Cnt and ID 197 Current_Pending_ECC_Cnt. The names
+# in _CRITICAL_ATA / _WARNING_ATA match anywhere, exactly as in 1.3.1. These
+# match only on their own ID, so a name another family uses elsewhere (Samsung
+# 183 Runtime_Bad_Block) stays out.
+#
+# Built from smartmontools' drivedb.h 7.2 to 7.5 (tools/drivedb_names.py; the
+# catalogue test, tests/test_ata_aliases.py, fails on any name at these IDs
+# that is neither here, in the name maps, nor in ATA_ALIAS_EXCLUDED).
+#
+# (id, name) -> (label, severity, packed). A packed value is read as its
+# leading figure in raw.string when raw.value is above 0xFFFF, as the panel
+# reads it. The name maps keep reading raw.value, as in 1.3.1.
+
+# Crucial/Micron and ATP 197: drivedb notes "MX500: May flip 0 <> 1" (ticket
+# #1227). A warning, held 24 h (hold_update), never a Health problem, with a
+# label of its own so a threshold of 1 can accept a drive that flips.
+LABEL_PENDING_ECC = "Current Pending ECC Count"
+
+ATA_ALIASES: dict[tuple[int, str], tuple[str, str, bool]] = {
+    (5, "Reallocate_NAND_Blk_Cnt"): ("Reallocated Sector Count", SEVERITY_CRITICAL, False),
+    (5, "Reallocated_Block_Count"): ("Reallocated Sector Count", SEVERITY_CRITICAL, False),
+    (5, "Runtime_Bad_Block"):       ("Reallocated Sector Count", SEVERITY_CRITICAL, False),
+    (5, "Later_Bad_Block"):         ("Reallocated Sector Count", SEVERITY_CRITICAL, False),
+    (5, "New_Bad_Blk_Cnt"):         ("Reallocated Sector Count", SEVERITY_CRITICAL, False),
+    (5, "Realloc_Flash_Blocks_Ct"): ("Reallocated Sector Count", SEVERITY_CRITICAL, True),
+    (197, "Pending_Sector_Count"):    ("Current Pending Sector Count", SEVERITY_CRITICAL, False),
+    (197, "Current_Pending_ECC_Cnt"): (LABEL_PENDING_ECC, SEVERITY_WARNING, False),
+    (198, "Uncor_Read_Error_Ct"):     ("Offline Uncorrectable Errors", SEVERITY_CRITICAL, False),
+    (198, "Offline_UErr_Media_Scan"): ("Offline Uncorrectable Errors", SEVERITY_CRITICAL, False),
+    (198, "Uncorrectable_Sector_Ct"): ("Offline Uncorrectable Errors", SEVERITY_CRITICAL, True),
+    (198, "Offline_Scan_UNC_SectCt"): ("Offline Uncorrectable Errors", SEVERITY_CRITICAL, False),
+    (187, "Reported_Uncorr_Errors"):  ("Reported Uncorrectable Errors", SEVERITY_CRITICAL, False),
+    (187, "Reported_UE_Counts"):      ("Reported Uncorrectable Errors", SEVERITY_CRITICAL, False),
+}
+
+# drivedb names at those IDs that count something else, or nothing.
+ATA_ALIAS_EXCLUDED: frozenset[tuple[int, str]] = frozenset({
+    (5, "Retried_Blk_Ct"),            # SanDisk CS1K: retries, not reallocations
+    (5, "Not_In_Use"),
+    (197, "ECC_Error_Count"),         # ECC events, not pending sectors
+    (197, "Total_Unc_Read_Failures"),  # OCZ/Indilinx: cumulative read failures
+    (197, "Read_Failure_Blk_Ct"),
+    (197, "Not_In_Use"),
+    (198, "Host_Reads_GiB"),          # OCZ/Indilinx: volume counters
+    (198, "Read_Sectors_Tot_Ct"),
+    (198, "Not_In_Use"),
+    (187, "Uncorrectable_ECC_Ct"),    # Seagate SSD: unclear what it counts
+    (187, "Total_Unc_NAND_Reads"),
+    (187, "Unknown_JMF_Attribute"),
+})
+
+
+def ata_match(attr: dict[str, Any]) -> tuple[str, str, bool] | None:
+    """(label, severity, alias) for an ATA attribute row, or None.
+
+    The name maps first, name anywhere, exactly as in 1.3.1; then the
+    (ID, name) aliases.
+    """
+    name = attr.get("name", "")
+    label = _CRITICAL_ATA.get(name)
+    if label:
+        return label, SEVERITY_CRITICAL, False
+    label = _WARNING_ATA.get(name)
+    if label:
+        return label, SEVERITY_WARNING, False
+    attr_id = attr.get("id")
+    if isinstance(attr_id, int) and not isinstance(attr_id, bool):
+        alias = ATA_ALIASES.get((attr_id, name))
+        if alias:
+            return alias[0], alias[1], True
+    return None
+
+
+def decode_packed(raw: Any) -> int | None:
+    """A raw value as a count: the leading figure of raw.string when
+    raw.value is above 0xFFFF (two counters packed in one), else raw.value."""
+    if not isinstance(raw, dict):
+        return None
+    value = raw.get("value")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = int(value)
+    if value > 0xFFFF:
+        match = re.match(r"\s*(\d+)", str(raw.get("string") or ""))
+        if match:
+            return int(match.group(1))
+    return value
+
+
+def ata_count(attr: dict[str, Any], alias: bool) -> int | None:
+    """The count an attribute row holds, as Attention reads it: an alias
+    marked packed through decode_packed, a name-map row as in 1.3.1."""
+    raw = attr.get("raw", {})
+    raw_value = raw.get("value", 0) if isinstance(raw, dict) else 0
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+        return None
+    if alias:
+        packed = ATA_ALIASES.get((attr.get("id"), attr.get("name", "")), ("", "", False))[2]
+        if packed:
+            return decode_packed(raw)
+        return int(raw_value)
+    return _decode_ata_raw(attr.get("name", ""), int(raw_value))
+
+
+def pending_is_ecc(drive_data: dict[str, Any]) -> bool:
+    """Whether the drive's 197 is the Crucial/ATP ECC count (a warning), so
+    its Current Pending Sector Count sensor shows the warning icon."""
+    table = (coerce_smart_data(drive_data).get("ata_smart_attributes") or {}).get("table") or []
+    found = None
+    for attr in table:
+        if not isinstance(attr, dict):
+            continue
+        match = ata_match(attr)
+        if match and match[0] in (_CRITICAL_ATA["Current_Pending_Sector"], LABEL_PENDING_ECC):
+            found = match[0]
+            break
+    return found == LABEL_PENDING_ECC
+
 
 # Command_Timeout uses a threshold instead of zero-tolerance.  Low counts
 # (1-100) are common on healthy drives from USB sleep/wake cycles, SATA
@@ -350,7 +475,8 @@ def threshold_labels() -> list[str]:
 
 
 def _ata_labels() -> set[str]:
-    return set(_CRITICAL_ATA.values()) | set(_WARNING_ATA.values()) | {LABEL_SSD_WEAR}
+    return (set(_CRITICAL_ATA.values()) | set(_WARNING_ATA.values())
+            | {label for label, _sev, _packed in ATA_ALIASES.values()} | {LABEL_SSD_WEAR})
 
 
 def _nvme_labels() -> set[str]:
@@ -367,7 +493,14 @@ def labels_for_drive(drive_data: dict[str, Any]) -> list[str]:
     smart_data = coerce_smart_data(drive_data)
     if smart_data.get("nvme_smart_health_information_log"):
         return sorted(_nvme_labels())
-    return sorted(_ata_labels())
+    labels = _ata_labels()
+    # The Crucial/ATP ECC count only where the drive reports it (v1.4.0), so
+    # every other drive's form keeps the rows it had.
+    table = (smart_data.get("ata_smart_attributes") or {}).get("table") or []
+    if not any(isinstance(a, dict) and (ata_match(a) or ("",))[0] == LABEL_PENDING_ECC
+               for a in table):
+        labels.discard(LABEL_PENDING_ECC)
+    return sorted(labels)
 
 
 def current_readings(drive_data: dict[str, Any]) -> dict[str, int]:
@@ -393,15 +526,14 @@ def current_readings(drive_data: dict[str, Any]) -> dict[str, int]:
     ata_attrs = (smart_data.get("ata_smart_attributes") or {}).get("table", [])
     seen: set[str] = set()
     for attr in ata_attrs:
-        name = attr.get("name", "")
-        raw = attr.get("raw", {})
-        raw_value = raw.get("value", 0) if isinstance(raw, dict) else 0
-        if not isinstance(raw_value, (int, float)):
+        match = ata_match(attr)
+        if match is None or match[0] in seen:
             continue
-        label = _CRITICAL_ATA.get(name) or _WARNING_ATA.get(name)
-        if label and label not in seen:
-            readings[label] = _decode_ata_raw(name, int(raw_value))
-            seen.add(label)
+        value = ata_count(attr, match[2])
+        if value is None:
+            continue
+        readings[match[0]] = value
+        seen.add(match[0])
 
     for attr in ata_attrs:
         if attr.get("name", "") in _ATA_WEAR_NAMES:
@@ -735,6 +867,182 @@ def coerce_smart_data(drive_data: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+# ---------------------------------------------------------------------------
+# NVMe critical warning, one reason per bit (v1.4.0, #78)
+# ---------------------------------------------------------------------------
+# NVMe base spec, SMART / Health Information log byte 0. Every reason starts
+# "NVMe critical warning" and ends with the bits it names in hex, so a
+# "contains" match on either keeps working. Bit 1 is set for a temperature
+# over an over-temperature threshold or under an under-temperature one, so
+# its reason says "outside".
+NVME_CW_TEMPERATURE = 0x02
+
+_NVME_CW_PREFIX = "NVMe critical warning"
+_NVME_CW_BITS: dict[int, tuple[str, str]] = {
+    # bit -> (reason, short name for the folded reason)
+    0x01: ("available spare below threshold", "spare"),
+    0x04: ("reliability degraded", "reliability"),
+    0x08: ("read-only mode", "read-only"),
+    0x10: ("volatile memory backup failed", "backup"),
+    0x20: ("persistent memory region read-only", "PMR"),
+}
+NVME_TEMP_WARNING = (
+    f"{_NVME_CW_PREFIX}: temperature outside the drive's limits in the last 24 hours (0x02)"
+)
+NVME_TEMP_CRITICAL = (
+    f"{_NVME_CW_PREFIX}: temperature past the drive's critical limit in the last 24 hours (0x02)"
+)
+# Three or more other bits fold into one reason, so the Attention Reasons
+# state (255 characters) holds them with FAILED and a media errors reason.
+_NVME_CW_FOLD = 3
+
+
+def nvme_critical_warning(nvme_log: dict[str, Any]) -> int:
+    """The critical_warning byte as an int; 0 when absent or not a number."""
+    value = nvme_log.get("critical_warning", 0) if isinstance(nvme_log, dict) else 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return int(value)
+
+
+def _nvme_bit_name(bit: int) -> tuple[str, str]:
+    return _NVME_CW_BITS.get(bit) or ("unknown bit", f"unknown 0x{bit:02x}")
+
+
+def nvme_warning_reasons(cw: int, hold: dict[str, Any] | None = None) -> tuple[list[str], list[str]]:
+    """(critical, warning) reasons for a critical_warning byte and the hold
+    flags (hold_flags). The temperature bit, set now or within the last 24
+    hours, is a warning; critical once the drive spent time past its critical
+    limit within them. Every other bit is critical."""
+    hold = hold or {}
+    critical: list[str] = []
+    warning: list[str] = []
+    other = [bit for bit in (1 << n for n in range(8))
+             if cw & bit and bit != NVME_CW_TEMPERATURE]
+    if len(other) >= _NVME_CW_FOLD:
+        names = [_NVME_CW_BITS[bit][1] for bit in other if bit in _NVME_CW_BITS]
+        unknown = sum(bit for bit in other if bit not in _NVME_CW_BITS)
+        if unknown:
+            names.append(f"unknown 0x{unknown:02x}")
+        critical.append(f"{_NVME_CW_PREFIX}: {', '.join(names)} (0x{sum(other):02x})")
+    else:
+        critical.extend(f"{_NVME_CW_PREFIX}: {_nvme_bit_name(bit)[0]} (0x{bit:02x})"
+                        for bit in other)
+    if hold.get("nvme_temp_critical"):
+        critical.append(NVME_TEMP_CRITICAL)
+    elif cw & NVME_CW_TEMPERATURE or hold.get("nvme_temperature"):
+        warning.append(NVME_TEMP_WARNING)
+    return critical, warning
+
+
+# ---------------------------------------------------------------------------
+# The 24 h hold (v1.4.0)
+# ---------------------------------------------------------------------------
+# A short NVMe temperature warning (#78) and the Crucial/ATP ECC count that
+# flips 0 and 1 (#82) stay on for 24 hours after they were last seen, so
+# they raise one notification, not one per flip. The record is kept per
+# drive by whoever polls (the coordinator in its devstat Store, the App's
+# proxy in /data), so a restart keeps it:
+#
+#   temp_seen       last poll with the temperature bit set (UTC ISO)
+#   crit_seen       last poll whose critical_comp_time had risen
+#   crit_comp_time  critical_comp_time at the last poll that had one
+#   ecc_seen        last poll with the ECC count above 0
+#   ecc_peak        the highest ECC count since the hold began
+#
+# hold_flags gives evaluate_attention what is active; the coordinator puts it
+# on the drive as HOLD_KEY.
+HOLD_KEY = "_attention_hold"
+HOLD_WINDOW = timedelta(hours=24)
+_HOLD_SUFFIX = "held 24 h"
+
+
+def _held_text(text: str) -> str:
+    """A breach text with the hold said in its parenthesis."""
+    if text.endswith(")"):
+        return f"{text[:-1]}; {_HOLD_SUFFIX})"
+    return f"{text} ({_HOLD_SUFFIX})"
+
+
+def _hold_time(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else None
+
+
+def _hold_active(value: Any, now: datetime) -> bool:
+    when = _hold_time(value)
+    return when is not None and now - when < HOLD_WINDOW
+
+
+def _plain_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def hold_update(record: dict[str, Any] | None, drive_data: dict[str, Any],
+                now: datetime) -> dict[str, Any]:
+    """The drive's hold record after this poll (see above). ``now`` is an
+    aware datetime. A pure function: ``record`` is not changed. Expired
+    times are dropped; the critical_comp_time baseline is kept."""
+    out = dict(record) if isinstance(record, dict) else {}
+    stamp = now.isoformat()
+    smart_data = coerce_smart_data(drive_data)
+
+    nvme_log = smart_data.get("nvme_smart_health_information_log") or {}
+    if isinstance(nvme_log, dict) and nvme_log:
+        if nvme_critical_warning(nvme_log) & NVME_CW_TEMPERATURE:
+            out["temp_seen"] = stamp
+        # Sustained heat: minutes past the critical limit went up since the
+        # last poll. The first reading is the baseline; a missing, non-integer
+        # or negative value escalates nothing.
+        comp = _plain_int(nvme_log.get("critical_comp_time"))
+        if comp is not None and comp >= 0:
+            previous = _plain_int(out.get("crit_comp_time"))
+            if previous is not None and comp > previous:
+                out["crit_seen"] = stamp
+            out["crit_comp_time"] = comp
+
+    table = (smart_data.get("ata_smart_attributes") or {}).get("table") or []
+    for attr in table:
+        if isinstance(attr, dict) and (ata_match(attr) or ("",))[0] == LABEL_PENDING_ECC:
+            current = ata_count(attr, True)
+            if current is not None and current > 0:
+                peak = _plain_int(out.get("ecc_peak"))
+                if not (_hold_active(out.get("ecc_seen"), now) and peak is not None):
+                    peak = 0
+                out["ecc_peak"] = max(peak, current)
+                out["ecc_seen"] = stamp
+            break
+
+    for key in ("temp_seen", "crit_seen"):
+        if key in out and not _hold_active(out[key], now):
+            del out[key]
+    if "ecc_seen" in out and not _hold_active(out["ecc_seen"], now):
+        del out["ecc_seen"]
+    if "ecc_seen" not in out:
+        out.pop("ecc_peak", None)
+    return out
+
+
+def hold_flags(record: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
+    """What is held now: {"nvme_temperature", "nvme_temp_critical",
+    "pending_ecc" (the peak, or None)}. Each lasts exactly 24 hours from the
+    poll that set it (active while less than 24 h have passed)."""
+    record = record if isinstance(record, dict) else {}
+    peak = _plain_int(record.get("ecc_peak"))
+    return {
+        "nvme_temperature": _hold_active(record.get("temp_seen"), now),
+        "nvme_temp_critical": _hold_active(record.get("crit_seen"), now),
+        "pending_ecc": peak if peak and _hold_active(record.get("ecc_seen"), now) else None,
+    }
+
+
 def evaluate_attention(
     drive_data: dict[str, Any],
     thresholds: dict[str, int] | None = None,
@@ -774,25 +1082,32 @@ def evaluate_attention(
     critical_reasons: list[str] = []
     warning_reasons:  list[str] = []
     accepted:         list[str] = []
+    hold = drive_data.get(HOLD_KEY) if isinstance(drive_data.get(HOLD_KEY), dict) else {}
+
+    nvme_log = smart_data.get("nvme_smart_health_information_log", {})
+    cw = nvme_critical_warning(nvme_log) if nvme_log else 0
 
     # ------------------------------------------------------------------
     # SMART overall status (applies to all protocols)
     # ------------------------------------------------------------------
+    # smartctl says FAILED for any NVMe critical warning bit. A temperature
+    # warning alone is a Maybe of its own (v1.4.0, #78), so its FAILED is
+    # left out; any other bit keeps it.
     status = smart_data.get("smart_status", {})
-    if isinstance(status, dict) and status.get("passed") is False:
+    if (isinstance(status, dict) and status.get("passed") is False
+            and not (nvme_log and cw == NVME_CW_TEMPERATURE)):
         critical_reasons.append("SMART overall status: FAILED")
 
     # ------------------------------------------------------------------
     # NVMe evaluation
     # ------------------------------------------------------------------
-    nvme_log = smart_data.get("nvme_smart_health_information_log", {})
     if nvme_log:
-        # CRITICAL — critical_warning bitmask
-        cw = nvme_log.get("critical_warning", 0) or 0
-        if cw != 0:
-            critical_reasons.append(
-                f"NVMe critical warning flag set (0x{cw:02x})"
-            )
+        # The critical_warning bits, one reason each (v1.4.0); the
+        # temperature bit is a warning held 24 h, critical when the drive
+        # spent time past its critical limit (hold_update).
+        crit, warn = nvme_warning_reasons(cw, hold)
+        critical_reasons.extend(crit)
+        warning_reasons.extend(warn)
 
         # CRITICAL — unrecoverable media errors. An unreadable counter (see
         # nvme_counter) is not evidence of anything and is skipped.
@@ -875,45 +1190,60 @@ def evaluate_attention(
     # ------------------------------------------------------------------
     ata_attrs = (smart_data.get("ata_smart_attributes") or {}).get("table", [])
     seen_labels: set[str] = set()
+    ecc_attr: dict[str, Any] | None = None
 
     for attr in ata_attrs:
-        name = attr.get("name", "")
+        # The name maps, then the (ID, name) aliases (ata_match).
+        match = ata_match(attr)
+        if match is None:
+            continue
+        label, severity, alias = match
+        if label == LABEL_PENDING_ECC:
+            ecc_attr = attr  # judged below, with its hold
+            continue
+
         raw  = attr.get("raw", {})
         raw_value = raw.get("value", 0) if isinstance(raw, dict) else 0
-
         if not isinstance(raw_value, (int, float)) or raw_value <= 0:
             continue
 
-        # Decode compound-encoded attributes (e.g., Seagate Command_Timeout).
-        decoded = _decode_ata_raw(name, int(raw_value))
-
-        label = _CRITICAL_ATA.get(name)
-        if label and label not in seen_labels:
-            breached, was_accepted, limit = _evaluate_label(
-                label, decoded, thresholds
-            )
-            if breached:
-                critical_reasons.append(_breach_text(label, decoded, limit))
-                seen_labels.add(label)
-            elif was_accepted:
-                accepted.append(f"{label}: {decoded} (accepted {limit})")
-                # Marking the label here too is what stops a second vendor name
-                # for the same attribute emitting a duplicate accepted entry.
-                # Before #36 the dedup only had to cover reasons.
-                seen_labels.add(label)
+        # Decode compound-encoded attributes (e.g., Seagate Command_Timeout),
+        # and an alias's packed value.
+        decoded = ata_count(attr, alias)
+        if decoded is None or decoded <= 0 or label in seen_labels:
             continue
 
-        label = _WARNING_ATA.get(name)
-        if label and label not in seen_labels:
+        reasons = critical_reasons if severity == SEVERITY_CRITICAL else warning_reasons
+        breached, was_accepted, limit = _evaluate_label(label, decoded, thresholds)
+        if breached:
+            reasons.append(_breach_text(label, decoded, limit))
+            seen_labels.add(label)
+        elif was_accepted:
+            accepted.append(f"{label}: {decoded} (accepted {limit})")
+            # Marking the label here too is what stops a second vendor name
+            # for the same attribute emitting a duplicate accepted entry.
+            # Before #36 the dedup only had to cover reasons.
+            seen_labels.add(label)
+
+    # WARNING -- the Crucial/ATP ECC count (v1.4.0). Read now, or the peak of
+    # the last 24 hours when it reads 0 now, so a counter that flips 0 and 1
+    # keeps one stable reason instead of a notification per flip.
+    if ecc_attr is not None:
+        current = ata_count(ecc_attr, True) or 0
+        peak = hold.get("pending_ecc")
+        held = isinstance(peak, int) and not isinstance(peak, bool)
+        value = current if current > 0 else (peak if held else 0)
+        if value > 0:
             breached, was_accepted, limit = _evaluate_label(
-                label, decoded, thresholds
+                LABEL_PENDING_ECC, value, thresholds
             )
             if breached:
-                warning_reasons.append(_breach_text(label, decoded, limit))
-                seen_labels.add(label)
+                text = _breach_text(LABEL_PENDING_ECC, value, limit)
+                warning_reasons.append(_held_text(text) if held else text)
+                seen_labels.add(LABEL_PENDING_ECC)
             elif was_accepted:
-                accepted.append(f"{label}: {decoded} (accepted {limit})")
-                seen_labels.add(label)
+                accepted.append(f"{LABEL_PENDING_ECC}: {value} (accepted {limit})")
+                seen_labels.add(LABEL_PENDING_ECC)
 
     # WARNING -- ATA SSD wear leveling.
     # Normalized VALUE is "life remaining"; invert to "percentage used"

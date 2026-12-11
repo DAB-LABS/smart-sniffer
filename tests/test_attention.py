@@ -801,11 +801,13 @@ def test_current_readings_decodes_packed_command_timeout(att, drive, set_ata_raw
 # without Home Assistant.
 
 
-def test_the_label_set_is_exactly_ten_counters_and_two_gauges(att):
+def test_the_label_set_is_exactly_eleven_counters_and_two_gauges(att):
     """If a label is added without deciding which kind it is, this fails.
-    Gauges sort last in the form and show their values as percentages."""
+    Gauges sort last in the form and show their values as percentages.
+    v1.4.0 adds the Crucial/ATP Current Pending ECC Count, a counter."""
     labels = set(att.threshold_labels())
-    assert len(labels) == 12
+    assert len(labels) == 13
+    assert att.LABEL_PENDING_ECC in labels
     assert len(att.GAUGE_LABELS) == 2
     assert att.GAUGE_LABELS <= labels
 

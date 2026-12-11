@@ -458,7 +458,7 @@ def test_no_announcement_without_a_serial(monkeypatch):
     drive = agent_drive("ata_devstat_wdc_unc")
     drive["serial"] = ""
     _poll(coord, drive, notes)
-    assert notes == [] and coord._devstat == {"announced": [], "held": {}}
+    assert notes == [] and coord._devstat == {"announced": [], "held": {}, "hold": {}}
 
 
 def test_forget_device_drops_hold_records_and_created(monkeypatch):
@@ -469,7 +469,7 @@ def test_forget_device_drops_hold_records_and_created(monkeypatch):
     from custom_components.smart_sniffer.entity_plan import EntitySpec
     coord.created["sensor"]["u"] = EntitySpec("sensor", "attention", "u", "fx-ata-devstat-wdc-unc")
     coord.forget_device("fx-ata-devstat-wdc-unc", "FIXTURE-m01-sdl")
-    assert coord._devstat == {"announced": [], "held": {}}
+    assert coord._devstat == {"announced": [], "held": {}, "hold": {}}
     assert coord.created == {"sensor": {}}
 
 
@@ -1196,3 +1196,57 @@ def test_pool_state_and_smart_status_values():
                 if getattr(e, "entity_description", None) is not None
                 and e.entity_description.key == "smart_status"}
     assert statuses <= {"passed", "failed", None} and "passed" in statuses
+
+
+# --- v1.4.0: Crucial BX500 (#82) ------------------------------------------------------
+
+
+def _bx500(r5, r197):
+    from tests.golden_payloads import FIXTURES, drive_payload
+
+    with (FIXTURES / "v140" / "ata_crucial_bx500.json").open(encoding="utf-8") as handle:
+        smart_data = json.load(handle)
+    for attr in smart_data["ata_smart_attributes"]["table"]:
+        if attr["id"] in (5, 197):
+            raw = r5 if attr["id"] == 5 else r197
+            attr["raw"] = {"value": raw, "string": str(raw)}
+    return drive_payload("crucial_bx500", smart_data)
+
+
+def test_bx500_entities_states_and_the_ecc_warning_icon():
+    drive = _bx500(0, 1)
+    _, added = _setup({drive["id"]: drive})
+    by_key = {e.entity_description.key: e for e in added["sensor"] if hasattr(e, "entity_description")}
+    pending = by_key["current_pending_sector_count"]
+    assert pending.native_value == 1
+    assert pending.icon == sensor._ALERT_ICON_WARNING  # the ECC count is a warning
+    assert by_key["reallocated_sector_count"].native_value == 0
+    assert _attention(added) == "maybe"
+    (health,) = [e for e in added["binary_sensor"] if type(e).__name__ == "SmartSnifferHealthSensor"]
+    assert health.is_on is False  # device_class problem: off is OK
+    # The family's names keep their disabled diagnostic rows too.
+    ids = {getattr(e, "_attr_unique_id", "") for e in added["sensor"]}
+    assert any(i.endswith("_smart_attr_5") for i in ids) and any(i.endswith("_smart_attr_197") for i in ids)
+
+    drive = _bx500(3, 0)
+    _, added = _setup({drive["id"]: drive})
+    by_key = {e.entity_description.key: e for e in added["sensor"] if hasattr(e, "entity_description")}
+    assert by_key["reallocated_sector_count"].native_value == 3
+    assert by_key["reallocated_sector_count"].icon == sensor._ALERT_ICON_CRITICAL
+    assert _attention(added) == "yes"
+    (health,) = [e for e in added["binary_sensor"] if type(e).__name__ == "SmartSnifferHealthSensor"]
+    assert health.is_on is True
+
+
+def test_a_standard_pending_sector_keeps_the_critical_icon():
+    from tests.golden_payloads import FIXTURES, drive_payload
+
+    with (FIXTURES / "ata_healthy.json").open(encoding="utf-8") as handle:
+        smart_data = json.load(handle)
+    for attr in smart_data["ata_smart_attributes"]["table"]:
+        if attr["name"] == "Current_Pending_Sector":
+            attr["raw"] = {"value": 2, "string": "2"}
+    payload = drive_payload("healthy_pending", smart_data)
+    _, added = _setup({payload["id"]: payload})
+    by_key = {e.entity_description.key: e for e in added["sensor"] if hasattr(e, "entity_description")}
+    assert by_key["current_pending_sector_count"].icon == sensor._ALERT_ICON_CRITICAL

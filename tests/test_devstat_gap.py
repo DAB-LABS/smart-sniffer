@@ -54,7 +54,12 @@ def test_every_existing_payload_is_byte_identical_without_device_statistics():
         assert list(att.evaluate_attention(drive, golden["overrides"])) == want["overrides"]
         assert att.current_readings(drive) == want["readings"], drive_id
         assert att.labels_for_drive(drive) == want["labels"]
-        assert att.reading_placeholders(att.current_readings(drive), "d") == want["placeholders"]
+        placeholders = att.reading_placeholders(att.current_readings(drive), "d")
+        # v1.4.0 adds one label (Current Pending ECC Count), so every form
+        # has its two placeholders; nothing else changed.
+        assert placeholders.pop("current_pending_ecc_count") == "not reported"
+        assert placeholders.pop("current_pending_ecc_count_default") == "0"
+        assert placeholders == want["placeholders"]
         state, _, reasons, accepted = att.evaluate_attention(drive)
         assert att.compose_reasons_text(state, reasons, accepted) == want["reasons_text"]
 

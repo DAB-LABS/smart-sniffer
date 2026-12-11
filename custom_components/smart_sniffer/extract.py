@@ -12,7 +12,15 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .attention import ata_wear_used, coerce_smart_data, is_dead_wear_attr, nvme_counter
+from .attention import (
+    LABEL_PENDING_ECC,
+    ata_count,
+    ata_match,
+    ata_wear_used,
+    coerce_smart_data,
+    is_dead_wear_attr,
+    nvme_counter,
+)
 from .devstat import effective_devstat
 
 # ---------------------------------------------------------------------------
@@ -134,6 +142,14 @@ ATA_NAME_MAP: dict[str, list[str]] = {
             "Percent_Life_Remaining",
         ],
     }
+
+
+# The sensor keys an (ID, name) alias can fill (attention.ATA_ALIASES), by
+# the labels that reach them.
+_ALIAS_LABELS: dict[str, frozenset[str]] = {
+    "reallocated_sector_count": frozenset({"Reallocated Sector Count"}),
+    "current_pending_sector_count": frozenset({"Current Pending Sector Count", LABEL_PENDING_ECC}),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -372,6 +388,18 @@ def _extract_attribute(drive_data: dict[str, Any], key: str) -> Any | None:
                 # issue #44.
                 return _decode_raw_value(raw)
             return raw
+
+    # The (ID, name) aliases (v1.4.0, #82) for the two counters whose
+    # curated sensors a family's own names should reach. Not for
+    # reported_uncorrectable_errors, which keeps its names only.
+    labels = _ALIAS_LABELS.get(key)
+    if labels:
+        for attr in ata_attrs:
+            if not isinstance(attr, dict):
+                continue
+            match = ata_match(attr)
+            if match and match[2] and match[0] in labels:
+                return ata_count(attr, True)
 
     # --- Universal fallback (top-level fields, all protocols) -----------
     # smartctl places temperature, power_on_time, and power_cycle_count at

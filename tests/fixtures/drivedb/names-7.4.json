@@ -1,0 +1,314 @@
+[
+ {
+  "id": 5,
+  "name": "Later_Bad_Block",
+  "format": "raw48",
+  "family": "Innodisk 1IE3/3IE3/3ME3/3IE4/3ME4 SSDs"
+ },
+ {
+  "id": 5,
+  "name": "New_Bad_Blk_Cnt",
+  "format": "raw48",
+  "family": "Lexar 128GB SSD"
+ },
+ {
+  "id": 5,
+  "name": "Reallocate_NAND_Blk_Cnt",
+  "format": "raw48",
+  "family": "Crucial/Micron Client SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Reallocated_Block_Count",
+  "format": "raw48",
+  "family": "Micron M500DC/M510DC Enterprise SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Reallocated_Sector_Ct",
+  "format": "raw16(raw16)",
+  "family": "DEFAULT"
+ },
+ {
+  "id": 5,
+  "name": "Retired_Block_Count",
+  "format": "raw48",
+  "family": "Phison Driven OEM SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Retired_Block_Count",
+  "format": "raw48",
+  "family": "Phison Driven SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Retired_Block_Count",
+  "format": "raw48",
+  "family": "SK hynix SATA SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Retired_Block_Count",
+  "format": "raw48",
+  "family": "SandForce Driven SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Retried_Blk_Ct",
+  "format": "raw16(raw16)",
+  "family": "Sandisk SATA CS1K GEN1 ESS SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Runtime_Bad_Block",
+  "format": "raw48",
+  "family": "Indilinx Barefoot 3 based SSDs"
+ },
+ {
+  "id": 5,
+  "name": "Runtime_Bad_Block",
+  "format": "raw48",
+  "family": "OCZ Intrepid 3000 SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Reported_UE_Counts",
+  "format": "raw48",
+  "family": "ATP SATA III aMLC M.2 2242/80 Embedded SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Reported_Uncorrect",
+  "format": "raw48",
+  "family": "DEFAULT"
+ },
+ {
+  "id": 187,
+  "name": "Total_Unc_NAND_Reads",
+  "format": "raw48",
+  "family": "Indilinx Barefoot 3 based SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Total_Unc_NAND_Reads",
+  "format": "raw48",
+  "family": "OCZ Intrepid 3000 SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_ECC_Ct",
+  "format": "raw48",
+  "family": "Seagate IronWolf 110 SATA SSD"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_ECC_Ct",
+  "format": "raw48",
+  "family": "Seagate Nytro SATA SSD"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel 3710 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel 520 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel 525 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel 53x and Pro 1500/2500 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel 540 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel DC S3110 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel S3520 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel S4510/S4610/S4500/S4600 Series SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Intel SSD Pro 5400s Series"
+ },
+ {
+  "id": 187,
+  "name": "Uncorrectable_Error_Cnt",
+  "format": "raw48",
+  "family": "Samsung based SSDs"
+ },
+ {
+  "id": 187,
+  "name": "Unknown_JMF_Attribute",
+  "format": "raw48",
+  "family": "JMicron/Maxiotek based SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Current_Pending_ECC_Cnt",
+  "format": "raw48",
+  "family": "Crucial/Micron Client SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Current_Pending_Sector",
+  "format": "raw48",
+  "family": "DEFAULT"
+ },
+ {
+  "id": 197,
+  "name": "ECC_Error_Count",
+  "format": "raw48",
+  "family": "Smart Storage Systems Xcel-10 SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Not_In_Use",
+  "format": "raw48",
+  "family": "Phison Driven OEM SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Not_In_Use",
+  "format": "raw48",
+  "family": "Phison Driven SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Not_In_Use",
+  "format": "raw48",
+  "family": "SMART Modular Technologies mSATA XL+ SLC SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Pending_Sector_Count",
+  "format": "raw48",
+  "family": "Intel S3520 Series SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Pending_Sector_Count",
+  "format": "raw48",
+  "family": "Intel S4510/S4610/S4500/S4600 Series SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Read_Failure_Blk_Ct",
+  "format": "raw64",
+  "family": "Indilinx Barefoot based SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Total_Pending_Sectors",
+  "format": "raw48+",
+  "family": "SAMSUNG SpinPoint T166"
+ },
+ {
+  "id": 197,
+  "name": "Total_Unc_Read_Failures",
+  "format": "raw48",
+  "family": "Indilinx Barefoot 3 based SSDs"
+ },
+ {
+  "id": 197,
+  "name": "Total_Unc_Read_Failures",
+  "format": "raw48",
+  "family": "OCZ Intrepid 3000 SSDs"
+ },
+ {
+  "id": 198,
+  "name": "Host_Reads_GiB",
+  "format": "raw48",
+  "family": "Indilinx Barefoot 3 based SSDs"
+ },
+ {
+  "id": 198,
+  "name": "Host_Reads_GiB",
+  "format": "raw48",
+  "family": "OCZ Intrepid 3000 SSDs"
+ },
+ {
+  "id": 198,
+  "name": "Not_In_Use",
+  "format": "raw48",
+  "family": "SMART Modular Technologies mSATA XL+ SLC SSDs"
+ },
+ {
+  "id": 198,
+  "name": "Offline_Scan_UNC_SectCt",
+  "format": "raw48",
+  "family": ""
+ },
+ {
+  "id": 198,
+  "name": "Offline_Scan_UNC_SectCt",
+  "format": "raw48",
+  "family": "Fujitsu MHS AT"
+ },
+ {
+  "id": 198,
+  "name": "Offline_Uncorrectable",
+  "format": "raw48",
+  "family": "DEFAULT"
+ },
+ {
+  "id": 198,
+  "name": "Read_Sectors_Tot_Ct",
+  "format": "raw64",
+  "family": "Indilinx Barefoot based SSDs"
+ },
+ {
+  "id": 198,
+  "name": "Total_Offl_Uncorrectabl",
+  "format": "raw48+",
+  "family": "SAMSUNG SpinPoint P80"
+ },
+ {
+  "id": 198,
+  "name": "Uncor_Read_Error_Ct",
+  "format": "raw48",
+  "family": "Seagate IronWolf 110 SATA SSD"
+ },
+ {
+  "id": 198,
+  "name": "Uncor_Read_Error_Ct",
+  "format": "raw48",
+  "family": "Seagate Nytro SATA SSD"
+ },
+ {
+  "id": 198,
+  "name": "Uncorrectable_Sector_Ct",
+  "format": "raw24/raw32:210zr54",
+  "family": "SandForce Driven SSDs"
+ }
+]

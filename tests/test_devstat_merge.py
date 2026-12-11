@@ -188,10 +188,13 @@ def test_a_vendor_attribute_volume_is_shown_but_never_held():
 
 
 def test_store_payload_is_normalized():
-    assert normalize_store(None) == {"announced": [], "held": {}}
+    assert normalize_store(None) == {"announced": [], "held": {}, "hold": {}}
     assert normalize_store({"announced": ["a|unc", 3], "held": {"d": {"unc": 1}, "x": 2}}) == {
-        "announced": ["a|unc"], "held": {"d": {"unc": 1}},
+        "announced": ["a|unc"], "held": {"d": {"unc": 1}}, "hold": {},
     }
+    # v1.4.0: the Attention hold per drive is kept; anything else is dropped.
+    hold = {"d": {"temp_seen": "2026-12-10T00:00:00+00:00"}, "x": 2, 3: {}}
+    assert normalize_store({"hold": hold})["hold"] == {"d": {"temp_seen": "2026-12-10T00:00:00+00:00"}}
 
 
 # --- attributes from this poll's pages ---------------------------------------------
