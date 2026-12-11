@@ -103,4 +103,4 @@ Notification IDs are stable per drive: `smart_sniffer_attention_{drive_id}`. Eac
 
 - **Temperature triggers** — not yet implemented. Planned: absolute threshold (e.g., > 55°C → MAYBE) and trend-over-time detection (sustained rise over multiple polls). Requires historical storage in the coordinator.
 - **SAS/SCSI triggers** — `scsi_grown_defect_list` and SCSI error counters are not yet parsed. SAS drives currently show as UNSUPPORTED.
-- **NVMe `critical_warning` bitmask decoding** — currently treated as a single flag (≠ 0 → YES). Future: decode individual bits (spare below threshold, temperature exceeded, reliability degraded, read-only mode, volatile memory backup failed) into separate reasons.
+- **NVMe `critical_warning` bitmask decoding**: done in v1.4.0. Each bit has its own reason ("NVMe critical warning: reliability degraded (0x04)"); the temperature bit alone is a warning held 24 h (see attention-severity-logic.md).

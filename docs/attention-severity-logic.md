@@ -87,6 +87,17 @@ These attributes should always read **0** on a healthy drive. Non-zero indicates
 | `Current_Pending_Sector` / `Current_Pending_Sector_Ct` / `Total_Pending_Sectors` | 197 | Sectors currently unreadable, waiting to be remapped. Urgent. |
 | `Offline_Uncorrectable` / `Reported_Uncorrect` / `Uncorrectable_Error_Cnt` / `Total_Offl_Uncorrectabl` | 198 / 187 | Sectors failed during offline scan or ECC. Data loss likely. ~7.5× higher failure rate. |
 
+v1.4.0 (#82): some families name these attributes their own way. Those names count only at their own ID (`attention.ATA_ALIASES`, built from smartmontools drivedb 7.2 to 7.5), so the same name at another ID (Samsung's 183 `Runtime_Bad_Block`) stays out:
+
+| ID | Names (family) | Label |
+|---|---|---|
+| 5 | `Reallocate_NAND_Blk_Cnt` (Crucial/Micron), `Reallocated_Block_Count`, `Runtime_Bad_Block` (OCZ), `Later_Bad_Block`, `New_Bad_Blk_Cnt`, `Realloc_Flash_Blocks_Ct` (ATP, packed) | Reallocated Sector Count |
+| 197 | `Pending_Sector_Count` (Intel/Solidigm) | Current Pending Sector Count |
+| 198 | `Uncor_Read_Error_Ct`, `Offline_UErr_Media_Scan`, `Uncorrectable_Sector_Ct` (SandForce, packed), `Offline_Scan_UNC_SectCt` | Offline Uncorrectable Errors |
+| 187 | `Reported_Uncorr_Errors`, `Reported_UE_Counts` (ATP) | Reported Uncorrectable Errors |
+
+A packed value is read as the leading figure of `raw.string`. Names that count something else are left out on purpose (SanDisk `Retried_Blk_Ct`, Seagate `Uncorrectable_ECC_Ct`, OCZ `Host_Reads_GiB`, `Not_In_Use` and others); `tests/test_ata_aliases.py` fails on any drivedb name at these IDs that is not decided.
+
 #### WARNING (state: MAYBE) — Any non-zero value
 
 These indicate early degradation but don't necessarily mean data has been lost yet.
@@ -96,6 +107,7 @@ These indicate early degradation but don't necessarily mean data has been lost y
 | `Reallocated_Event_Count` | 196 | Individual reallocation events. Can increment even after ID 5 stops changing. |
 | `Spin_Retry_Count` | 10 | HDD only. Motor struggling to spin up. Early mechanical wear. |
 | `Command_Timeout` | 188 | Drive internally timed out. Controller or interconnect issues. |
+| `Current_Pending_ECC_Cnt` (Crucial/Micron, ATP) | 197 | v1.4.0, label "Current Pending ECC Count". drivedb notes the MX500's can flip between 0 and 1 on a healthy drive, so it is a warning, held 24 h at its highest reading, and never makes Health a problem. A threshold of 1 accepts a drive that flips. |
 
 #### WARNING (state: MAYBE) -- SSD wear threshold
 
@@ -119,7 +131,8 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 
 | Field | Condition | What it means |
 |---|---|---|
-| `critical_warning` | ≠ 0 | Bitmask. Any set bit = act now. Bits: spare below threshold, temp out of range, reliability degraded, read-only mode, volatile backup failed. |
+| `critical_warning` | any bit but 0x02 | Bitmask, one reason per bit (v1.4.0): "NVMe critical warning: available spare below threshold (0x01)", "reliability degraded (0x04)", "read-only mode (0x08)", "volatile memory backup failed (0x10)", "persistent memory region read-only (0x20)", "unknown bit (0x40)". Three or more fold into one reason ("NVMe critical warning: spare, reliability, read-only, unknown 0x80 (0x8d)"). "SMART overall status: FAILED" stays. |
+| `critical_warning` 0x02 with `critical_comp_time` rising | | Time past the drive's critical temperature since the last poll: "NVMe critical warning: temperature past the drive's critical limit in the last 24 hours (0x02)", held 24 h. |
 | `media_errors` | > 0 | Cumulative unrecoverable media errors. Should always be 0. A value at or above 2^64 is not a count (NVMe counters are 128-bit, and some Windows drivers hand back the log with the next field's bytes inside this one); it reads as unknown and is not a trigger (v0.8.0+). |
 | `available_spare` | ≤ `available_spare_threshold` | Drive's reserve block pool at or below manufacturer threshold. |
 
@@ -129,6 +142,11 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 |---|---|---|
 | `available_spare` | < 20% (but above threshold) | Early warning before hitting official threshold. |
 | `percentage_used` | ≥ 90% | Drive at 90%+ of rated write endurance. At 100% → read-only mode. |
+| `critical_warning` 0x02 alone | set now or within 24 h | v1.4.0 (#78): "NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)". Bit 1 covers over and under temperature. smartctl's FAILED that comes with it is not a reason, and Health stays OK; the SMART Status sensor still shows smartctl's own result. |
+
+#### The 24 h hold (v1.4.0)
+
+The temperature warning and the Crucial/ATP ECC count stay on for 24 hours after the last poll that had them, so a value that comes and goes raises one notification and keeps one reason text. The record is kept per drive in the entry's Store (the same one as the Device Statistics readings), so a restart or a reload keeps it; removing a drive forgets it. The SMART Sniffer App keeps the same record in `/data/attention-hold.json`.
 
 ---
 
@@ -139,7 +157,7 @@ The health binary sensor now returns **three** possible states:
 | `is_on` value | HA rendering | Meaning |
 |---|---|---|
 | `False` | "OK" | SMART PASSED, all clear. |
-| `True` | "Problem" | SMART FAILED or critical attribute triggered. |
+| `True` | "Problem" | SMART FAILED or critical attribute triggered. From v1.4.0 an NVMe temperature warning alone is not a problem, and the Crucial/ATP ECC count never is. |
 | `None` | "Unknown" | No usable SMART data — can't determine health. |
 
 Previously, drives with no usable data (like the external USB drive) would show "OK" because the evaluation fell through with no failures to detect. Now they show "Unknown" — which is accurate and not misleading.

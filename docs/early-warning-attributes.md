@@ -44,7 +44,7 @@ NVMe drives use a different health log structure. The following map to the `atte
 
 | Field | Alert condition | Notes |
 |---|---|---|
-| **critical_warning** | Any bit set (≠ 0) | Bitmask. Bits indicate: spare below threshold, temperature out of range, NVM subsystem reliability degraded, read-only mode, volatile backup device failed. |
+| **critical_warning** | Any bit set (≠ 0) | Bitmask. Bits indicate: spare below threshold, temperature out of range, NVM subsystem reliability degraded, read-only mode, volatile backup device failed. From v1.4.0 each bit has its own reason, and the temperature bit alone is a Maybe held 24 h (critical when `critical_comp_time` rises). |
 | **media_errors** | > 0 | Cumulative unrecoverable media errors. Equivalent to Offline Uncorrectable for ATA. Should always be 0. A value at or above 2^64 is not a count (some Windows NVMe drivers hand back the log with the next field's bytes inside this one); it reads as unknown and does not trigger (v0.8.0). |
 | **available_spare** | ≤ available_spare_threshold OR < 20% | Percentage of spare NVMe blocks remaining. The drive reports its own threshold; SMART Sniffer also warns at < 20% as an early heads-up before the official threshold is reached. |
 | **percentage_used** | >= 90% | 0% = new drive, 100% = fully worn. At 90%+ the drive is nearing end of rated write endurance. As of v0.5.6, ATA SSDs use the same unified scale and threshold. |

@@ -269,7 +269,7 @@ The status bar at the top shows the drive and pool counts, the HA poll count and
 
 1. Start with `--preload nvme`. Drive shows **NO**.
 2. Set **Critical Warning** to `1`. Wait one poll.
-3. HA shows **YES** with "NVMe critical warning flag set (0x01)".
+3. HA shows **YES** with "NVMe critical warning: available spare below threshold (0x01)" (v1.4.0; before, "NVMe critical warning flag set (0x01)").
 4. Set **Critical Warning** back to `0`, set **Media Errors** to `3`. Wait one poll.
 5. Still **YES**, with "NVMe media errors: 3 (expected 0)".
 6. Set **Media Errors** back to `0`. Returns to **NO**.
@@ -373,7 +373,8 @@ On the Device Statistics HDD the first and third count; attribute 5 is in its ta
 
 | Attribute | Threshold | Attention State | Notes |
 |-----------|-----------|-----------------|-------|
-| critical_warning | ≠ 0 | **YES** (critical) | Bitmask. Any bit set means a critical condition. |
+| critical_warning | any bit but 0x02 | **YES** (critical) | Bitmask, one reason per bit (v1.4.0). Three or more bits fold into one reason. |
+| critical_warning | 0x02 alone | **MAYBE** (warning) | Temperature outside the drive's limits. Held 24 h after the last poll that had it; **YES** when `critical_comp_time` rose. No "SMART overall status: FAILED" reason for it, and Health stays OK. |
 | media_errors | ≥ 1 | **YES** (critical) | Unrecoverable media read/write errors. A value at or above 2^64 is unreadable, not a count: the sensor shows unknown and it never triggers Attention. |
 | available_spare | ≤ threshold | **YES** (critical) | Spare block pool at or below the drive's own threshold: end of life. |
 | available_spare | < 20 | **MAYBE** (warning) | Spare blocks running low. Plan a replacement. |

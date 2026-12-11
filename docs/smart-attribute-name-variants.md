@@ -84,7 +84,9 @@ The table below summarises which manufacturers have been confirmed for each of t
 |--------------------------|-------------------------------------------------------------|
 | `Reallocated_Sector_Ct`  | Virtually all manufacturers — one of the most standardised SMART attributes |
 
-> **Note:** This is the most consistent attribute name across the entire SMART ecosystem. The short form `_Ct` (not `_Count`) is the standard in `smartctl`'s drivedb. There are no known meaningful variants in active use.
+> **Note:** This is the most consistent attribute name across the entire SMART ecosystem. The short form `_Ct` (not `_Count`) is the standard in `smartctl`'s drivedb. SK hynix names it `Retired_Block_Count` (#27).
+>
+> **v1.4.0 (#82):** drivedb 7.2 to 7.5 also name ID 5 `Reallocate_NAND_Blk_Cnt` (Crucial/Micron, including BX500 and MX500), `Reallocated_Block_Count` (Micron M500DC), `Runtime_Bad_Block` (OCZ/Indilinx), `Later_Bad_Block` (Innodisk), `New_Bad_Blk_Cnt` (Lexar) and `Realloc_Flash_Blocks_Ct` (ATP, packed). These count only at ID 5: Samsung's `Runtime_Bad_Block` is ID 183 and stays out. `Retried_Blk_Ct` (SanDisk CS1K) and `Not_In_Use` are not counted.
 
 ---
 
@@ -99,6 +101,8 @@ The table below summarises which manufacturers have been confirmed for each of t
 | `Current_Pending_Sector`     | Most manufacturers (Seagate, Toshiba, HGST, Samsung) |
 | `Current_Pending_Sector_Ct`  | Some Western Digital and HGST variants               |
 | `Total_Pending_Sectors`      | Some Micron and Crucial SSDs                         |
+| `Pending_Sector_Count`       | Intel/Solidigm (ID 197 only, v1.4.0)                 |
+| `Current_Pending_ECC_Cnt`    | Crucial/Micron, ATP Superior (ID 197 only, v1.4.0). A warning held 24 h, label "Current Pending ECC Count": drivedb notes it can flip between 0 and 1 on a healthy MX500 |
 
 > **Note:** A non-zero value here means sectors the drive has identified as potentially unreadable and is waiting to reallocate. Elevated counts warrant monitoring and imminent backup.
 
@@ -116,6 +120,8 @@ The table below summarises which manufacturers have been confirmed for each of t
 | `Reported_Uncorrect`         | Some Seagate and WD variants                                   |
 | `Uncorrectable_Error_Cnt`    | Samsung SSDs (ID 187) — semantically equivalent                |
 | `Total_Offl_Uncorrectabl`    | Some Hitachi and HGST HDDs                                     |
+
+From v1.4.0 Attention also counts, at their own ID only: 198 `Uncor_Read_Error_Ct` (Seagate IronWolf 110, Nytro), `Offline_UErr_Media_Scan` (ATP), `Uncorrectable_Sector_Ct` (SandForce, packed: the leading figure counts) and `Offline_Scan_UNC_SectCt`; 187 `Reported_Uncorr_Errors` and `Reported_UE_Counts` (ATP). The Reported Uncorrectable Errors sensor keeps the names above only. Not counted: 187 `Uncorrectable_ECC_Ct` (Seagate SSD), `Total_Unc_NAND_Reads`, `Unknown_JMF_Attribute`; 198 `Host_Reads_GiB`, `Read_Sectors_Tot_Ct`; 197 `ECC_Error_Count`, `Total_Unc_Read_Failures`, `Read_Failure_Blk_Ct`; `Not_In_Use` at any ID.
 
 **NVMe path:** `nvme_smart_health_information_log.media_errors`
 
