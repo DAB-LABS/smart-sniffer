@@ -2,6 +2,27 @@
 
 All notable changes to SMART Sniffer are documented here.
 
+## v1.4.0 -- DRAFT, for owner approval (not released)
+
+**Integration, then the App.** Update SMART Sniffer in HACS/Marketplace and restart Home Assistant. If you use the SMART Sniffer App, update it to 1.2.0 when it appears. Your agents do not need updating.
+
+Crucial SSDs are now checked, and a short NVMe temperature warning no longer reads as a failed drive.
+
+### Fixed
+- **Crucial and other SSDs with their own attribute names are checked** (#82, thanks @Sansverg0gne). Reallocated and pending sectors on drives such as the Crucial BX500 and MX500 now count, with their own sensors.
+- **An NVMe temperature warning is a Maybe, not FAILED** (#78, thanks @ss89). It stays on for 24 hours after the last warning, so it no longer bounces. It turns to Yes if the drive goes past its critical temperature.
+- **Health counts Retired_Block_Count** on SK hynix SSDs.
+
+### Changed
+- **Each NVMe critical warning has its own reason**, such as "NVMe critical warning: reliability degraded (0x04)".
+- **By machine: cards no longer repeat the machine name.** Rename a machine from its section header.
+
+### Upgrade notes
+- "NVMe critical warning flag set (0x..)" now reads "NVMe critical warning: <reason> (0x..)", and a temperature-only warning no longer adds "SMART overall status: FAILED". Update automations that match the old text.
+- Pending sectors on Crucial and ATP SSDs count as a warning, because on the MX500 this counter can flip between 0 and 1 on a healthy drive.
+- MX500 whose counter keeps flipping: set Current Pending ECC Count to 1 in its thresholds to accept it.
+- SMART Status still shows smartctl's own result during a temperature warning.
+
 ## v1.3.1 -- 2026-12-10
 
 **Integration only.** Update SMART Sniffer in HACS/Marketplace and restart Home Assistant. Your agents and the SMART Sniffer App do not need updating.
