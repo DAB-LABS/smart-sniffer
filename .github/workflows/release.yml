@@ -11,6 +11,11 @@
 # 4. Creates a GitHub Release with all artifacts attached; its agent block
 #    says "Update your agents" only when the agent changed since the
 #    previous release tag (.github/scripts/agent-changed.sh)
+#
+# Steps 1 to 3 run in the build job, with read-only permissions. Step 4 runs
+# in the publish job, in the "release" environment: it waits for the owner's
+# "Approve and deploy" in GitHub Actions before anything is published, and
+# only that job can write. Agents never approve.
 
 name: Release
 
@@ -20,10 +25,10 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     # PINNED, not ubuntu-latest. GitHub migrates ubuntu-latest to Ubuntu 26.04
     # between 2026-10-19 and 2026-11-19, and a release should not change what
     # it was built on because of a date someone else picked. tests.yml stays on
@@ -87,6 +92,46 @@ jobs:
         run: |
           sha256sum smartha-agent-* > checksums.txt
           cat checksums.txt
+
+      - name: Keep the binaries for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-build
+          path: agent/build/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # The only job that can write, and it waits for the owner: the "release"
+    # environment requires his "Approve and deploy" and deploys only from v*
+    # tags. The binaries are the ones the build job made and checksummed.
+    needs: build
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history and its tags: the agent note compares this
+          # tag with the previous one.
+          fetch-depth: 0
+
+      - name: The binaries from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-build
+          path: agent/build/
+
+      - name: Check them against their checksums
+        working-directory: agent/build
+        run: sha256sum -c checksums.txt
+
+      - name: Extract version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Extract changelog for this version
         id: changelog

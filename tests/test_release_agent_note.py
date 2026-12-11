@@ -75,7 +75,7 @@ def test_previous_tag_and_mode(repo, tag, mode, prev):
 
 
 def _step():
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["release"]["steps"]
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
     return next(s for s in steps if s.get("id") == "agent")
 
 
@@ -103,7 +103,7 @@ def test_the_workflow_step_writes_each_block(repo, tmp_path):
 
 
 def test_the_release_body_uses_the_block_and_checks_out_the_history():
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["release"]["steps"]
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
     checkout = next(s for s in steps if s.get("name") == "Checkout")
     assert checkout["with"]["fetch-depth"] == 0
     body = next(s for s in steps if s.get("name") == "Create GitHub Release")["with"]["body"]
@@ -111,3 +111,46 @@ def test_the_release_body_uses_the_block_and_checks_out_the_history():
     assert "Update your agents" not in body
     names = [s.get("name") for s in steps]
     assert names.index("Agent note for this release") < names.index("Create GitHub Release")
+
+
+# ── v1.4.0: a tag waits for the owner before anything is published ──────────
+
+
+def test_only_the_publish_job_writes_and_it_waits_for_the_owner():
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"build", "publish"}
+    publish = jobs["publish"]
+    assert publish["environment"] == "release"
+    assert publish["needs"] == "build"
+    assert publish["permissions"] == {"contents": "write"}
+    build = jobs["build"]
+    assert "environment" not in build and "permissions" not in build
+    # Vet, lint and the build run before any approval; publishing after it.
+    names = [s.get("name") for s in build["steps"]]
+    assert {"Vet Go", "Lint Python", "Build all platforms", "Generate checksums"} <= set(names)
+    steps = publish["steps"]
+    assert [s.get("name") for s in steps].index("Check them against their checksums") < \
+        [s.get("name") for s in steps].index("Create GitHub Release")
+    upload = next(s for s in build["steps"] if "upload-artifact" in str(s.get("uses")))
+    download = next(s for s in steps if "download-artifact" in str(s.get("uses")))
+    assert upload["with"]["name"] == download["with"]["name"]
+
+
+def test_branch_and_pr_checks_never_wait_for_approval():
+    for name in ("tests.yml", "validate.yml"):
+        workflow = yaml.safe_load((WORKFLOW.parent / name).read_text())
+        for job in workflow["jobs"].values():
+            assert "environment" not in job, name
+
+
+def test_every_action_in_the_release_is_pinned_by_commit():
+    import re
+
+    text = WORKFLOW.read_text()
+    uses = re.findall(r"uses: (\S+)(.*)$", text, re.MULTILINE)
+    assert uses
+    for ref, comment in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), ref
+        assert re.match(r" # v\d+\.\d+\.\d+", comment), (ref, comment)
