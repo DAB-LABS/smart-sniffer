@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -272,6 +273,9 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # first refresh and written back, delayed, when they change.
         self._store = store
         self._devstat = normalize_store(stored)
+        # When a prompt save (delay=1) is due, as time.monotonic(): a routine
+        # save asked for before then must not push it back by the long delay.
+        self._prompt_save_due = 0.0
 
         # Entity plan (entity_plan.py): what each platform has created, by
         # unique id, and each drive's class from its first plan.
@@ -614,6 +618,7 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hold = self._devstat.setdefault("hold", {})
         now = self._utcnow()
         changed = False
+        prompt = False
         for drive_id, drive_data in result.items():
             if drive_id.startswith("_") or not isinstance(drive_data, dict):
                 continue
@@ -626,13 +631,28 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             elif old is not None:
                 del hold[drive_id]
                 changed = True
-            drive_data[HOLD_KEY] = hold_flags(new, now)
+            flags = hold_flags(new, now)
+            # A hold that starts, escalates, rises or ends is written at once,
+            # so a hard stop (power loss, a killed container) keeps it; a poll
+            # that only moves a last-seen time waits for the long delay.
+            if flags != hold_flags(old, now):
+                prompt = True
+            drive_data[HOLD_KEY] = flags
         if changed:
-            self._save_devstat()
+            self._save_devstat(delay=1 if prompt else STORE_SAVE_DELAY)
 
     def _save_devstat(self, delay: float = STORE_SAVE_DELAY) -> None:
-        if self._store is not None:
-            self._store.async_delay_save(lambda: self._devstat, delay)
+        if self._store is None:
+            return
+        # The Store keeps one pending write, and each call sets its delay
+        # anew: a routine save asked for while a prompt one is due keeps the
+        # prompt one's time.
+        now = time.monotonic()
+        if self._prompt_save_due > now:
+            delay = min(delay, self._prompt_save_due - now)
+        if delay < STORE_SAVE_DELAY:
+            self._prompt_save_due = now + delay
+        self._store.async_delay_save(lambda: self._devstat, delay)
 
     def _record_announced(self, records: list[str]) -> None:
         announced = self._devstat["announced"]

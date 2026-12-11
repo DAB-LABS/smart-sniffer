@@ -223,3 +223,124 @@ def test_a_removed_drive_forgets_its_hold(tmp_path, monkeypatch):
         assert "d1" not in box.coord._devstat["hold"]
         assert "d1" not in box.store.saved["hold"]
     _run(tmp_path, monkeypatch, _smart("nvme_samsung980_temp"), body)
+
+
+# ── v1.4.0 fix round: a hold that starts is written at once ─────────────────
+# The devstat Store waits STORE_SAVE_DELAY (10 minutes) before a routine
+# write and writes what is pending only on a clean stop. A hold that starts,
+# escalates or ends is written within a second, so a hard stop (power loss, a
+# killed container) keeps it. Here with Home Assistant's own Store on disk.
+
+
+class _RealBox(_Box):
+    """A box whose coordinator uses Home Assistant's Store in tmp_path."""
+
+    def start(self, stored=None):
+        self.coord = coordinator_mod.SmartSnifferCoordinator(
+            self.hass, self.entry, self.store, stored)
+        self.coord._utcnow = lambda: self.now
+
+
+def _run_real(tmp_path, monkeypatch, smart, body):
+    from homeassistant.helpers.storage import Store
+
+    from custom_components.smart_sniffer.const import STORE_VERSION
+
+    notes = []
+    monkeypatch.setattr(coordinator_mod, "pn_create", lambda hass, **kw: notes.append(("create", kw)))
+    monkeypatch.setattr(coordinator_mod, "pn_dismiss", lambda hass, nid: notes.append(("dismiss", nid)))
+    agent = _Agent(smart)
+    monkeypatch.setattr(coordinator_mod, "async_get_clientsession", lambda hass: agent)
+
+    async def main():
+        hass = await _new_hass(tmp_path)
+        try:
+            await ir.async_load(hass)
+            entry = _make_entry("E1", "SMART Sniffer (fixturehost)",
+                                {"host": "10.0.0.7", "port": 9099, "scan_interval": 60})
+            hass.config_entries._entries["E1"] = entry
+            config_entries.current_entry.set(entry)
+            store = Store(hass, STORE_VERSION, "smart_sniffer.devstat.E1")
+            await body(_RealBox(hass, entry, agent, store, notes), tmp_path / ".storage" / "smart_sniffer.devstat.E1")
+        finally:
+            await hass.async_stop(force=True)
+    asyncio.run(main())
+
+
+async def _settle(box, seconds=1.5):
+    """Past the prompt write's one second; far short of the long delay."""
+    await asyncio.sleep(seconds)
+    await box.hass.async_block_till_done()
+
+
+def _on_disk(path):
+    return json.loads(path.read_text())["data"] if path.exists() else None
+
+
+def test_a_hold_that_starts_is_on_disk_before_any_flush(tmp_path, monkeypatch):
+    async def body(box, path):
+        _cw(box, 0, comp=0)
+        await box.poll()
+        await _settle(box)
+        assert _on_disk(path) is None  # a baseline is routine: it waits
+        _cw(box, 0x02)
+        assert (await box.poll())[0] == "MAYBE"
+        await _settle(box)
+        first = _on_disk(path)["hold"]["d1"]["temp_seen"]
+        assert first == box.now.isoformat()
+        # The warning seen again only moves its time: that waits.
+        await box.poll()
+        await _settle(box)
+        assert _on_disk(path)["hold"]["d1"]["temp_seen"] == first
+        # Home Assistant killed now, with no final write: the next start
+        # reads the file and the drive stays at Maybe.
+        _cw(box, 0)
+        box.start(_on_disk(path))
+        assert await box.poll(timedelta(hours=1)) == ("MAYBE", True)
+    _run_real(tmp_path, monkeypatch, _smart("nvme_samsung980_temp"), body)
+
+
+def test_an_escalation_is_written_at_once(tmp_path, monkeypatch):
+    async def body(box, path):
+        _cw(box, 0x02, comp=0)
+        await box.poll()
+        await _settle(box)
+        assert "crit_seen" not in _on_disk(path)["hold"]["d1"]
+        _cw(box, 0x02, comp=4)
+        assert (await box.poll())[0] == "YES"
+        await _settle(box)
+        assert _on_disk(path)["hold"]["d1"]["crit_seen"] == box.now.isoformat()
+    _run_real(tmp_path, monkeypatch, _smart("nvme_samsung980_temp"), body)
+
+
+def test_the_ecc_peak_rising_is_written_at_once(tmp_path, monkeypatch):
+    async def body(box, path):
+        _ecc(box, 1)
+        await box.poll()
+        await _settle(box)
+        assert _on_disk(path)["hold"]["d1"]["ecc_peak"] == 1
+        _ecc(box, 3)
+        await box.poll()
+        await _settle(box)
+        assert _on_disk(path)["hold"]["d1"]["ecc_peak"] == 3
+    _run_real(tmp_path, monkeypatch, _smart("ata_crucial_mx500_flip"), body)
+
+
+def test_a_routine_save_does_not_put_off_a_prompt_one(tmp_path, monkeypatch):
+    delays = []
+
+    class _Recorder(_Store):
+        def async_delay_save(self, func, delay):
+            delays.append(delay)
+            super().async_delay_save(func, delay)
+
+    async def body(box):
+        box.store = _Recorder()
+        box.coord._store = box.store
+        box.coord._save_devstat(delay=1)
+        box.coord._save_devstat()
+        assert delays[0] == 1 and delays[1] <= 1
+        await asyncio.sleep(1.1)
+        box.coord._save_devstat()
+        assert delays[2] == coordinator_mod.STORE_SAVE_DELAY
+    _run(tmp_path, monkeypatch, _smart("nvme_samsung980_temp"), body)

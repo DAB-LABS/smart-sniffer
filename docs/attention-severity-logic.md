@@ -146,7 +146,7 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 
 #### The 24 h hold (v1.4.0)
 
-The temperature warning and the Crucial/ATP ECC count stay on for 24 hours after the last poll that had them, so a value that comes and goes raises one notification and keeps one reason text. The record is kept per drive in the entry's Store (the same one as the Device Statistics readings), so a restart or a reload keeps it; removing a drive forgets it. The SMART Sniffer App keeps the same record in `/data/attention-hold.json`.
+The temperature warning and the Crucial/ATP ECC count stay on for 24 hours after the last poll that had them, so a value that comes and goes raises one notification and keeps one reason text. The record is kept per drive in the entry's Store (the same one as the Device Statistics readings), so a restart or a reload keeps it; removing a drive forgets it. A hold that starts, escalates, rises or ends is written within a second, so a hard stop (power loss, a killed container) keeps it too; a poll that only moves its last-seen time is written with the Store's usual delay. The SMART Sniffer App keeps the same record in `/data/attention-hold.json`.
 
 ---
 
