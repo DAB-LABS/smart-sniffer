@@ -144,7 +144,7 @@ def test_a_temperature_warning_that_comes_and_goes_notifies_once(tmp_path, monke
         assert len(_created(box.notes)) == 1
         assert not [n for n in box.notes if n[0] == "dismiss"]
         message = _created(box.notes)[0][1]["message"]
-        assert "temperature outside the drive's limits" in message and "FAILED" not in message
+        assert "temperature out of range" in message and "check cooling" in message and "FAILED" not in message
         # 24 h after the last warning (one poll ago): No, and the
         # notification goes.
         assert await box.poll(timedelta(hours=24) - 2 * MINUTE) == ("MAYBE", True)

@@ -10,7 +10,7 @@ Crucial SSDs are now checked, and a short NVMe temperature warning no longer rea
 
 ### Fixed
 - **Crucial and other SSDs with their own attribute names are checked** (#82, thanks @Sansverg0gne). Reallocated and pending sectors on drives such as the Crucial BX500 and MX500 now count, with their own sensors.
-- **An NVMe temperature warning is a Maybe, not FAILED** (#78, thanks @ss89). It stays on for 24 hours after the last warning, so it no longer bounces. It turns to Yes if the drive goes past its critical temperature.
+- **An NVMe temperature warning is a Maybe, not FAILED** (#78, thanks @ss89). It stays on for 24 hours after the last warning, so it no longer bounces. It turns to Yes if the drive goes past its critical temperature. Both reasons end "check cooling".
 - **Health counts Retired_Block_Count** on SK hynix SSDs.
 
 ### Changed

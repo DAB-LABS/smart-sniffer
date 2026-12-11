@@ -132,7 +132,7 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 | Field | Condition | What it means |
 |---|---|---|
 | `critical_warning` | any bit but 0x02 | Bitmask, one reason per bit (v1.4.0): "NVMe critical warning: available spare below threshold (0x01)", "reliability degraded (0x04)", "read-only mode (0x08)", "volatile memory backup failed (0x10)", "persistent memory region read-only (0x20)", "unknown bit (0x40)". Three or more fold into one reason ("NVMe critical warning: spare, reliability, read-only, unknown 0x80 (0x8d)"). "SMART overall status: FAILED" stays. |
-| `critical_warning` 0x02 with `critical_comp_time` rising | | Time past the drive's critical temperature since the last poll: "NVMe critical warning: temperature past the drive's critical limit in the last 24 hours (0x02)", held 24 h. |
+| `critical_warning` 0x02 with `critical_comp_time` rising | | Time past the drive's critical temperature since the last poll: "NVMe critical warning: temperature above critical in the last 24 hours, check cooling (0x02)", held 24 h. |
 | `media_errors` | > 0 | Cumulative unrecoverable media errors. Should always be 0. A value at or above 2^64 is not a count (NVMe counters are 128-bit, and some Windows drivers hand back the log with the next field's bytes inside this one); it reads as unknown and is not a trigger (v0.8.0+). |
 | `available_spare` | ≤ `available_spare_threshold` | Drive's reserve block pool at or below manufacturer threshold. |
 
@@ -142,7 +142,7 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 |---|---|---|
 | `available_spare` | < 20% (but above threshold) | Early warning before hitting official threshold. |
 | `percentage_used` | ≥ 90% | Drive at 90%+ of rated write endurance. At 100% → read-only mode. |
-| `critical_warning` 0x02 alone | set now or within 24 h | v1.4.0 (#78): "NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)". Bit 1 covers over and under temperature. smartctl's FAILED that comes with it is not a reason, and Health stays OK, and so does the Control Center card (no Health FAILED badge, one rule for both: `attention.smart_status_failed`); the SMART Status sensor still shows smartctl's own result. |
+| `critical_warning` 0x02 alone | set now or within 24 h | v1.4.0 (#78): "NVMe critical warning: temperature out of range in the last 24 hours, check cooling (0x02)". Bit 1 covers over and under temperature. smartctl's FAILED that comes with it is not a reason, and Health stays OK, and so does the Control Center card (no Health FAILED badge, one rule for both: `attention.smart_status_failed`); the SMART Status sensor still shows smartctl's own result. |
 
 #### The 24 h hold (v1.4.0)
 

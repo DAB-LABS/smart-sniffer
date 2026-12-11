@@ -17,8 +17,8 @@ from custom_components.smart_sniffer import attention as att
 from custom_components.smart_sniffer import panel_view
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "v140" / "nvme_samsung980_temp.json"
-TEMP = "NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)"
-TEMP_CRIT = "NVMe critical warning: temperature past the drive's critical limit in the last 24 hours (0x02)"
+TEMP = "NVMe critical warning: temperature out of range in the last 24 hours, check cooling (0x02)"
+TEMP_CRIT = "NVMe critical warning: temperature above critical in the last 24 hours, check cooling (0x02)"
 FAILED = "SMART overall status: FAILED"
 
 
@@ -75,6 +75,24 @@ def test_every_bit_fits_the_state():
     assert any(r.startswith("NVMe media errors: 1234567") for r in reasons)
 
 
+def test_every_bit_with_a_held_critical_temperature_fits_the_state():
+    """The folded case with the longer temperature reason: every bit, the
+    critical temperature held and media errors, with the hint."""
+    drive = _drive(0xFF, media_errors=1_234_567)
+    drive[att.HOLD_KEY] = {"nvme_temperature": True, "nvme_temp_critical": True, "pending_ecc": None}
+    state, _, reasons, accepted = att.evaluate_attention(drive)
+    text = att.compose_reasons_text(state, reasons, accepted)
+    assert TEMP_CRIT in reasons
+    assert len(text) <= att.MAX_STATE_LENGTH
+    assert not text.endswith("...")
+
+
+def test_both_temperature_reasons_say_to_check_cooling():
+    for text in (att.NVME_TEMP_WARNING, att.NVME_TEMP_CRITICAL):
+        assert text.startswith("NVMe critical warning: temperature")
+        assert text.endswith(", check cooling (0x02)")
+
+
 def test_every_reason_keeps_prefix_and_hex():
     for cw in range(1, 256):
         for reason in att.evaluate_attention(_drive(cw))[2]:
@@ -108,6 +126,11 @@ def test_the_control_center_marks_the_critical_warning_row():
         ("NVMe critical warning: spare, reliability, read-only, unknown 0x80 (0x8d)", "crit", "0x8d"),
         ("NVMe critical warning: unknown bit (0x40)", "crit", "0x40"),
         ("NVMe critical warning flag set (0x02)", "crit", "0x02"),  # a stored 1.3.1 view
+        # A view stored by a 1.4.0 draft build, before "check cooling".
+        ("NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)",
+         "warn", "0x02"),
+        ("NVMe critical warning: temperature past the drive's critical limit in the last 24 hours (0x02)",
+         "crit", "0x02"),
     ):
         found = panel_view.classify_reason(reason)
         assert found["key"] == "critical_warning" and found["mark"] == mark, reason

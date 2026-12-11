@@ -887,10 +887,10 @@ _NVME_CW_BITS: dict[int, tuple[str, str]] = {
     0x20: ("persistent memory region read-only", "PMR"),
 }
 NVME_TEMP_WARNING = (
-    f"{_NVME_CW_PREFIX}: temperature outside the drive's limits in the last 24 hours (0x02)"
+    f"{_NVME_CW_PREFIX}: temperature out of range in the last 24 hours, check cooling (0x02)"
 )
 NVME_TEMP_CRITICAL = (
-    f"{_NVME_CW_PREFIX}: temperature past the drive's critical limit in the last 24 hours (0x02)"
+    f"{_NVME_CW_PREFIX}: temperature above critical in the last 24 hours, check cooling (0x02)"
 )
 # Three or more other bits fold into one reason, so the Attention Reasons
 # state (255 characters) holds them with FAILED and a media errors reason.
