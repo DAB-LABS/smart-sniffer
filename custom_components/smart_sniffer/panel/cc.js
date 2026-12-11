@@ -2924,6 +2924,9 @@ function cc() {
     },
     setLayout(layout) {
       if (!LAYOUTS.includes(layout)) return;
+      // By machine shows no pill (v1.4.0): a pill rename open in All
+      // devices is finished first, so no input is left behind.
+      if (layout === 'machine' && this.ui.rename && this.ui.rename.what === 'pill') this.finishRename(true);
       this.layout = layout;
       this.layoutChosen = true;
       writeStored(LAYOUT_KEY, layout);

@@ -2268,7 +2268,8 @@ def test_two_machines_or_more_open_by_machine_every_section_folded(page, width):
     assert p.frame.locator("section.hg.folded").count() == 0
     nas = _section(p, "NAS-01")
     assert nas.locator("article.card").count() >= 4
-    assert set(nas.locator("article.card .pill").all_inner_texts()) == {"NAS-01"}
+    # v1.4.0 (item 24): the header names the machine; no card repeats it.
+    assert nas.locator("article.card .pill").count() == 0
     assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
     p.shot(f"by-machine-open-{width}")
     p.frame.locator("button.fold-all[aria-label='Fold all']").click()
@@ -3673,7 +3674,9 @@ def test_the_backdrop_takes_clicks_and_the_close_button_closes(page):
 @pytest.mark.parametrize("width", [1280, 390])
 def test_add_a_file_from_the_replica_pop_up(page, width):
     p, rep, ghost = _replica_pop(page, width)
-    before = p.frame.locator(".pill-ghost").count()
+    # By machine has no machine chip on its cards (v1.4.0): count the cards
+    # of the Replicas section.
+    before = rep.locator("article.card:not(.ghost)").count()
     ghost.click()
     dialog = p.frame.locator(".rep-dialog")
     row = dialog.locator(".rep-row", has_text="SATA HDD, reallocated sectors").first
@@ -3681,7 +3684,7 @@ def test_add_a_file_from_the_replica_pop_up(page, width):
     row.locator("input").check()
     dialog.get_by_role("button", name="Add 1").click()
     assert p.wait(lambda: dialog.count() == 0)
-    assert p.wait(lambda: p.frame.locator(".pill-ghost").count() == before + 1)
+    assert p.wait(lambda: rep.locator("article.card:not(.ghost)").count() == before + 1)
     assert "Attention" in p.card("SATA HDD, reallocated sectors").inner_text()
     assert p.wait(lambda: rep.locator("button.card.ghost-rep").evaluate("(g) => document.activeElement === g"))
     assert not p.errors, p.errors
@@ -4113,4 +4116,119 @@ def test_a_tap_or_click_on_the_path_shows_it_whole_with_copy(page, width):
     pop.locator("button.copy").click()
     assert p.wait(lambda: pop.locator(".copied").is_visible())
     assert p.page.evaluate("navigator.clipboard.readText()") == MAC_PATH
+    assert not p.errors, p.errors
+
+
+# ── v1.4.0: By machine shows no machine chip on its cards (item 24, N3) ──────
+
+
+def _open_all_sections(p):
+    for i in range(_sections(p).count()):
+        sec = _sections(p).nth(i)
+        if "folded" in (sec.get_attribute("class") or ""):
+            sec.locator("button.hh").click()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_by_machine_cards_have_no_machine_chip(page, width):
+    p = page(width=width, storage=LAYOUTS_V13["machine"])
+    _sections(p).first.wait_for()
+    _open_all_sections(p)
+    cards = p.frame.locator("article.card:not(.ghost)")
+    assert p.wait(lambda: cards.count() > 4)
+    assert p.frame.locator("article.card .pill").count() == 0
+    # The field agents' machine cards (not answering, waiting for a password)
+    # have none either (N3).
+    kinds = cards.evaluate_all("(cs) => cs.map((c) => c.className)")
+    assert any("machine" in k for k in kinds), kinds
+    # The device link stays, and at 390 px the title and the link icon keep
+    # one line.
+    links = p.frame.locator("article.card .exit-slot .exit")
+    assert links.count() > 0
+    for i in range(min(links.count(), 6)):
+        card = links.nth(i).locator("xpath=ancestor::article[1]")
+        title = card.locator("h3.c-title").bounding_box()
+        icon = links.nth(i).bounding_box()
+        line = card.locator("h3.c-title").evaluate("(e) => parseFloat(getComputedStyle(e).lineHeight) || 20")
+        assert icon["y"] < title["y"] + line, (title, icon)
+        assert icon["x"] + icon["width"] <= width
+    # Each card still names its machine to a screen reader.
+    labels = cards.evaluate_all("(cs) => cs.map((c) => c.getAttribute('aria-label'))")
+    assert all(label and ", " in label for label in labels)
+    assert p.doc.evaluate("document.documentElement.scrollWidth") <= width
+    assert not p.errors, p.errors
+    p.shot(f"v140-by-machine-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_all_devices_keeps_one_chip_per_card(page, width):
+    p = page(width=width, storage=LAYOUTS_V13["all"])
+    cards = p.frame.locator("article.card:not(.ghost)")
+    cards.first.wait_for()
+    assert p.wait(lambda: cards.count() > 4)
+    counts = cards.evaluate_all("(cs) => cs.map((c) => c.querySelectorAll('.pill').length)")
+    assert counts and all(n == 1 for n in counts), counts
+    assert not p.errors, p.errors
+
+
+def test_the_section_header_renames_the_machine(page):
+    p = page(storage=LAYOUTS_V13["machine"])
+    _sections(p).first.wait_for()
+    sec = _section(p, "NAS-01")
+    sec.locator(".hh-name").click()
+    field = p.frame.locator("section[data-machine='%s'] input.hh-name-in" % NAS_ID)
+    field.wait_for()
+    field.press("Escape")
+    assert p.wait(lambda: field.count() == 0)
+    sec.locator(".hh-name").focus()
+    p.page.keyboard.press("Enter")
+    field.wait_for()
+    field.fill("GARAGE")
+    field.press("Enter")
+    assert p.wait(lambda: _section(p, "GARAGE").count() == 1)
+    assert not p.errors, p.errors
+
+
+def test_switching_to_by_machine_finishes_a_pill_rename(page):
+    p = page(storage=LAYOUTS_V13["all"])
+    card = p.card("NAS-01")
+    pill = card.locator(".pill.pill-ed").first
+    pill.click()
+    box = card.locator(".pill-edit input")
+    box.wait_for()
+    box.fill("ATTIC")
+    p.frame.get_by_role("button", name="By machine").click()
+    assert p.wait(lambda: p.frame.locator(".pill-edit input").count() == 0)
+    assert p.wait(lambda: _section(p, "ATTIC").count() == 1)
+    assert not p.errors, p.errors
+
+
+def test_a_stale_cards_footer_is_unchanged_by_machine(page):
+    p = page(storage=LAYOUTS_V13["machine"])
+    _sections(p).first.wait_for()
+    sec = _section(p, "STUDIO-MAC")
+    sec.locator("button.hh").click()
+    seen = sec.locator("article.card .c-foot .seen").first
+    seen.wait_for()
+    assert "3 h: Not answering" in seen.inner_text()
+    assert seen.locator("svg.late-g").count() == 1
+    assert not p.errors, p.errors
+
+
+# ── v1.4.0: an NVMe temperature warning (#78) ───────────────────────────────
+
+
+def test_an_nvme_temperature_warning_is_a_maybe_with_a_warn_row(page):
+    p = page()
+    p.card("NAS-01").wait_for()
+    _post(p.base, "/fake/control", {"action": "drive", "entry_id": NAS_ID,
+                                    "fixture": "v140/agent_samsung980_temp.json"})
+    card = p.card("Samsung SSD 980 1TB")
+    card.locator(".hbox").wait_for()
+    assert "maybe" in (card.locator(".hbox").get_attribute("class") or "")
+    row = card.locator(".pw-row", has_text="Critical warning").first
+    row.wait_for()
+    assert "warn" in (row.get_attribute("class") or "")
+    assert "crit" not in (row.get_attribute("class") or "")
+    assert "FAILED" not in card.inner_text()
     assert not p.errors, p.errors
