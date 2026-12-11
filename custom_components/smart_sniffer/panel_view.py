@@ -727,8 +727,8 @@ def drive_view(drive: dict[str, Any], verdict: dict[str, Any] | None) -> dict[st
     protocol = _protocol(drive, smart)
     state = (verdict or {}).get("state")
     header = HEADER_BY_STATE.get(str(state), "unknown")
-    status = smart.get("smart_status")
-    health_failed = isinstance(status, dict) and status.get("passed") is False
+    # The Health entity's rule: no badge for an NVMe temperature warning alone.
+    health_failed = _attention.smart_status_failed(smart)
 
     if state == "UNSUPPORTED":
         rows = [_ghost(key, name) for key, name in _MAIN_ROWS.get(protocol or "ata", _MAIN_ROWS["ata"])]

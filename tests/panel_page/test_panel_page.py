@@ -4232,3 +4232,34 @@ def test_an_nvme_temperature_warning_is_a_maybe_with_a_warn_row(page):
     assert "crit" not in (row.get_attribute("class") or "")
     assert "FAILED" not in card.inner_text()
     assert not p.errors, p.errors
+
+
+# ── v1.4.0 fix round: the Health FAILED badge follows the Health entity ─────
+
+
+def test_a_held_critical_temperature_is_a_yes_without_the_failed_badge(page):
+    # 0x02 with time past the critical limit, held: smartctl says FAILED,
+    # the Health entity says OK, and so does the card.
+    p = page()
+    p.card("NAS-01").wait_for()
+    _post(p.base, "/fake/control", {"action": "drive", "entry_id": NAS_ID,
+                                    "fixture": "v140/agent_samsung980_temp_critical.json"})
+    card = p.card("Samsung SSD 980 1TB")
+    card.locator(".hbox").wait_for()
+    assert "attention" in (card.locator(".hbox").get_attribute("class") or "")
+    assert card.locator(".h-fail").count() == 0
+    assert "FAILED" not in card.inner_text()
+    assert not p.errors, p.errors
+
+
+def test_a_reliability_warning_keeps_the_failed_badge(page):
+    p = page()
+    p.card("NAS-01").wait_for()
+    _post(p.base, "/fake/control", {"action": "drive", "entry_id": NAS_ID,
+                                    "fixture": "v140/agent_samsung980_reliability.json"})
+    card = p.card("Samsung SSD 980 1TB")
+    card.locator(".hbox").wait_for()
+    assert "attention" in (card.locator(".hbox").get_attribute("class") or "")
+    assert p.wait(lambda: card.locator(".h-fail").count() == 1)
+    assert "FAILED" in card.locator(".h-fail").inner_text()
+    assert not p.errors, p.errors

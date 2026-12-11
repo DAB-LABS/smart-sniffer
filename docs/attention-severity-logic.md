@@ -142,7 +142,7 @@ Data Written and Data Read keep long-term statistics as a `total`. The long-term
 |---|---|---|
 | `available_spare` | < 20% (but above threshold) | Early warning before hitting official threshold. |
 | `percentage_used` | ≥ 90% | Drive at 90%+ of rated write endurance. At 100% → read-only mode. |
-| `critical_warning` 0x02 alone | set now or within 24 h | v1.4.0 (#78): "NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)". Bit 1 covers over and under temperature. smartctl's FAILED that comes with it is not a reason, and Health stays OK; the SMART Status sensor still shows smartctl's own result. |
+| `critical_warning` 0x02 alone | set now or within 24 h | v1.4.0 (#78): "NVMe critical warning: temperature outside the drive's limits in the last 24 hours (0x02)". Bit 1 covers over and under temperature. smartctl's FAILED that comes with it is not a reason, and Health stays OK, and so does the Control Center card (no Health FAILED badge, one rule for both: `attention.smart_status_failed`); the SMART Status sensor still shows smartctl's own result. |
 
 #### The 24 h hold (v1.4.0)
 

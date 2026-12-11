@@ -905,6 +905,22 @@ def nvme_critical_warning(nvme_log: dict[str, Any]) -> int:
     return int(value)
 
 
+def smart_status_failed(smart_data: dict[str, Any]) -> bool:
+    """Whether the drive's own SMART self-assessment counts as FAILED: the
+    one rule for Attention's FAILED reason, the Health entity and the
+    Control Center's Health FAILED badge. smartctl says FAILED for any NVMe
+    critical warning bit; the temperature bit alone (0x02) is a warning of
+    its own (v1.4.0, #78), so its FAILED does not count. Any other bit
+    keeps it."""
+    if not isinstance(smart_data, dict):
+        return False
+    status = smart_data.get("smart_status", {})
+    if not isinstance(status, dict) or status.get("passed", True):
+        return False
+    nvme_log = smart_data.get("nvme_smart_health_information_log", {})
+    return not (nvme_log and nvme_critical_warning(nvme_log) == NVME_CW_TEMPERATURE)
+
+
 def _nvme_bit_name(bit: int) -> tuple[str, str]:
     return _NVME_CW_BITS.get(bit) or ("unknown bit", f"unknown 0x{bit:02x}")
 
@@ -1093,9 +1109,7 @@ def evaluate_attention(
     # smartctl says FAILED for any NVMe critical warning bit. A temperature
     # warning alone is a Maybe of its own (v1.4.0, #78), so its FAILED is
     # left out; any other bit keeps it.
-    status = smart_data.get("smart_status", {})
-    if (isinstance(status, dict) and status.get("passed") is False
-            and not (nvme_log and cw == NVME_CW_TEMPERATURE)):
+    if smart_status_failed(smart_data):
         critical_reasons.append("SMART overall status: FAILED")
 
     # ------------------------------------------------------------------

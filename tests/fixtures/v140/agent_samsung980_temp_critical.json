@@ -1,0 +1,72 @@
+{
+  "id": "s980-temp-crit",
+  "device_path": "/dev/nvme1",
+  "model": "Samsung SSD 980 1TB",
+  "serial": "FIXTURE-S980-0002",
+  "protocol": "NVMe",
+  "readable": true,
+  "last_updated": "2026-12-10T12:00:00Z",
+  "smart_data": {
+    "json_format_version": [
+      1,
+      0
+    ],
+    "smartctl": {
+      "version": [
+        7,
+        4
+      ],
+      "exit_status": 4
+    },
+    "device": {
+      "name": "/dev/nvme0",
+      "info_name": "/dev/nvme0",
+      "type": "nvme",
+      "protocol": "NVMe"
+    },
+    "model_name": "Samsung SSD 980 1TB",
+    "serial_number": "FIXTURE-S980-0002",
+    "firmware_version": "3B4QFXO7",
+    "smart_status": {
+      "passed": false,
+      "nvme": {
+        "value": 2
+      }
+    },
+    "temperature": {
+      "current": 71
+    },
+    "power_on_time": {
+      "hours": 9876
+    },
+    "power_cycle_count": 1234,
+    "nvme_smart_health_information_log": {
+      "critical_warning": 2,
+      "temperature": 71,
+      "available_spare": 100,
+      "available_spare_threshold": 10,
+      "percentage_used": 3,
+      "data_units_read": 12345678,
+      "data_units_written": 23456789,
+      "host_reads": 123456789,
+      "host_writes": 234567890,
+      "controller_busy_time": 1234,
+      "power_cycles": 1234,
+      "power_on_hours": 9876,
+      "unsafe_shutdowns": 55,
+      "media_errors": 0,
+      "num_err_log_entries": 0,
+      "warning_temp_time": 778,
+      "critical_comp_time": 5,
+      "temperature_sensors": [
+        71,
+        77
+      ]
+    }
+  },
+  "_attention_hold": {
+    "nvme_temperature": true,
+    "nvme_temp_critical": true,
+    "pending_ecc": null
+  }
+}

@@ -42,6 +42,7 @@ from .attention import (
     ata_match,
     coerce_smart_data,
     nvme_critical_warning,
+    smart_status_failed,
 )
 from .const import CONF_FORCE_UPDATE, CONF_TOKEN, DEFAULT_FORCE_UPDATE, DOMAIN
 from .device_naming import agent_device_info, drive_device_info
@@ -96,10 +97,9 @@ def _evaluate_health(drive_data: dict[str, Any]) -> bool | None:
     nvme_log = smart_data.get("nvme_smart_health_information_log", {})
     cw = nvme_critical_warning(nvme_log) if nvme_log else 0
 
-    # Official SMART pass/fail.
-    smart_status = smart_data.get("smart_status", {})
-    if (isinstance(smart_status, dict) and not smart_status.get("passed", True)
-            and not (nvme_log and cw == NVME_CW_TEMPERATURE)):
+    # Official SMART pass/fail, by the rule Attention and the Control
+    # Center's Health FAILED badge use too.
+    if smart_status_failed(smart_data):
         return False
 
     # NVMe critical_warning bitmask.

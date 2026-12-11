@@ -120,3 +120,51 @@ def test_the_control_center_marks_the_critical_warning_row():
     view = panel_view.drive_view(drive, panel_view.evaluate(dict(drive)))
     row = next(r for r in view["rows"] if r["key"] == "critical_warning")
     assert row["mark"] == "crit"
+
+
+# ── The Health FAILED badge follows the Health entity (v1.4.0 fix round) ───
+# One rule, attention.smart_status_failed, for Attention's FAILED reason, the
+# Health entity and the Control Center badge (panel_view.drive_view's
+# health_failed): smartctl's FAILED with the temperature bit alone does not
+# count; any other bit keeps it.
+
+
+@pytest.mark.parametrize(("cw", "passed", "failed"), [
+    (0x02, False, False),  # #78: the temperature warning alone
+    (0x00, True, False),
+    (0x04, False, True),   # reliability
+    (0x06, False, True),   # temperature and reliability
+    (0x01, False, True),   # spare
+    (0x00, False, True),   # FAILED with no bit set still counts
+])
+def test_smart_status_failed_and_the_badge_agree(cw, passed, failed):
+    drive = _drive(cw, passed)
+    assert att.smart_status_failed(drive["smart_data"]) is failed
+    verdict = {"state": "YES", "severity": "critical", "reasons": []}
+    assert panel_view.drive_view(drive, verdict)["health_failed"] is failed
+
+
+def test_a_held_critical_temperature_is_a_yes_without_the_badge():
+    # The bench case on VM999: 0x02 with time past the critical limit held,
+    # so the card is a Yes, yet the Health entity says OK and so does the card.
+    drive = {"smart_data": json.loads(FIXTURE.read_text()),
+             att.HOLD_KEY: {"nvme_temperature": True, "nvme_temp_critical": True, "pending_ecc": None}}
+    state, severity, reasons, _ = att.evaluate_attention(drive)
+    assert (state, reasons) == ("YES", [TEMP_CRIT])
+    verdict = {"state": state, "severity": severity, "reasons": reasons}
+    assert panel_view.drive_view(drive, verdict)["health_failed"] is False
+
+
+def test_an_ata_failed_keeps_the_badge_and_a_passing_crucial_ecc_has_none():
+    ata = {"smart_data": {"smart_status": {"passed": False},
+                          "ata_smart_attributes": {"table": []}}}
+    assert att.smart_status_failed(ata["smart_data"]) is True
+    assert panel_view.drive_view(ata, {"state": "YES"})["health_failed"] is True
+    mx500 = json.loads((FIXTURE.parent / "ata_crucial_mx500_flip.json").read_text())
+    assert att.smart_status_failed(mx500) is False
+    assert panel_view.drive_view({"smart_data": mx500}, {"state": "MAYBE"})["health_failed"] is False
+
+
+def test_odd_payloads_are_not_failed():
+    for smart in (None, [], {}, {"smart_status": "FAILED"}, {"smart_status": {}}):
+        assert att.smart_status_failed(smart) is False
