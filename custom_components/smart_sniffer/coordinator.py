@@ -229,6 +229,9 @@ def _build_notification(
 class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetch SMART drive data from the agent and make it available to entities."""
 
+    # When a prompt devstat save is due (time.monotonic()); see _save_devstat.
+    _prompt_save_due: float = 0.0
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -273,9 +276,6 @@ class SmartSnifferCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # first refresh and written back, delayed, when they change.
         self._store = store
         self._devstat = normalize_store(stored)
-        # When a prompt save (delay=1) is due, as time.monotonic(): a routine
-        # save asked for before then must not push it back by the long delay.
-        self._prompt_save_due = 0.0
 
         # Entity plan (entity_plan.py): what each platform has created, by
         # unique id, and each drive's class from its first plan.
