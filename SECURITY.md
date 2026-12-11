@@ -1,28 +1,26 @@
 # Security Policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-If you discover a security vulnerability in SMART Sniffer, please report it responsibly.
+Please report it privately through GitHub: open the repository's **Security** tab and click **Report a vulnerability**, or go straight to https://github.com/DAB-LABS/smart-sniffer/security/advisories/new.
 
-**Email:** dbailey@live.com
+Only the maintainers see the report. Please do not open a public issue for a security problem.
 
-**Do not** open a public GitHub issue for security vulnerabilities. Please use email so we can assess and address the issue before public disclosure.
+## What to include
 
-## What to Include
-
-- Description of the vulnerability
+- What the problem is
 - Steps to reproduce
-- Potential impact
-- Suggested fix (if you have one)
+- What an attacker could do with it
+- A suggested fix, if you have one
 
 ## Scope
 
-SMART Sniffer handles bearer token authentication between the agent and Home Assistant integration. Security-relevant areas include:
+SMART Sniffer handles bearer token authentication between the agent and the Home Assistant integration. Security-relevant areas include:
 
-- **Token handling** in the Go agent (`agent/main.go`) and HA integration (`coordinator.py`, `config_flow.py`)
-- **HTTP server** exposure — the agent listens on a configurable port and serves drive health data
-- **Installer scripts** (`install.sh`, `install.ps1`) — these run with elevated privileges and download binaries from GitHub
+- **Token handling** in the Go agent (`agent/main.go`) and the integration (`coordinator.py`, `config_flow.py`)
+- **The agent's HTTP server**, which listens on a configurable port and serves drive health data
+- **The installers** (`install.sh`, `install.ps1`), which run with elevated privileges and download binaries from GitHub
 
 ## Response
 
-We aim to acknowledge reports within 48 hours and provide a fix or mitigation plan within 7 days for confirmed vulnerabilities.
+We aim to acknowledge a report within 48 hours, and to provide a fix or a mitigation plan within 7 days for a confirmed vulnerability.
