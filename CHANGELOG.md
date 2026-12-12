@@ -2,7 +2,7 @@
 
 All notable changes to SMART Sniffer are documented here.
 
-## v1.4.0 -- DRAFT, for owner approval (not released)
+## v1.4.0 -- 2026-12-11
 
 **Integration, then the App.** Update SMART Sniffer in HACS/Marketplace and restart Home Assistant. If you use the SMART Sniffer App, update it to 1.2.0 when it appears. Your agents do not need updating.
 
