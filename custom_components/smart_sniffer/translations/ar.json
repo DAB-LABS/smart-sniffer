@@ -1,0 +1,263 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "الاتصال بوكيل SMART Sniffer",
+        "description": "أدخل بيانات الاتصال بوكيل SMART Sniffer الذي يعمل على الجهاز المستهدف.",
+        "data": {
+          "host": "المضيف",
+          "port": "المنفذ",
+          "token": "رمز Bearer (اختياري)",
+          "scan_interval": "الفاصل الزمني للاستطلاع (بالثواني)"
+        },
+        "data_description": {
+          "host": "عنوان IP أو اسم المضيف للجهاز الذي يعمل عليه وكيل SMART Sniffer.",
+          "port": "منفذ HTTP الذي يستمع عليه الوكيل (الافتراضي 9099).",
+          "token": "اتركه فارغًا إذا لم تُضبط مصادقة على الوكيل.",
+          "scan_interval": "عدد مرات استطلاع الوكيل للحصول على بيانات SMART المحدّثة."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "تم اكتشاف وكيل SMART Sniffer",
+        "description": "عُثر على وكيل على **{hostname}** ({host}:{port})، وعدد الأقراص: {drives}.{agent_version_warning}",
+        "data": {
+          "token": "رمز Bearer"
+        },
+        "data_description": {
+          "token": "أدخل رمز Bearer إذا كانت المصادقة مفعّلة على هذا الوكيل، واتركه فارغًا خلاف ذلك."
+        }
+      },
+      "hassio_confirm": {
+        "title": "SMART Sniffer على هذا الجهاز",
+        "description": "هل تريد إنشاء مستشعرات وتنبيهات لـ **{label}**؟ يقرأ {app} أقراص هذا الجهاز عبر وكيله على {host}:{port}.",
+        "data": {
+          "token": "رمز Bearer"
+        },
+        "data_description": {
+          "token": "كلمة مرور الوكيل إن كان التطبيق يضبط واحدة، واتركه فارغًا خلاف ذلك."
+        }
+      },
+      "reauth_confirm": {
+        "title": "كلمة مرور وكيل SMART Sniffer",
+        "description": "رفض الوكيل على {host} ({name}) كلمة المرور، أو أنه يطلب واحدة. أدخل الرمز من ملف إعدادات الوكيل على ذلك الجهاز.",
+        "data": {
+          "token": "رمز Bearer"
+        },
+        "data_description": {
+          "token": "السطر token: في ملف إعدادات الوكيل."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "تعذّر الاتصال بوكيل SMART Sniffer. تحقّق من المضيف والمنفذ والرمز.",
+      "unknown": "حدث خطأ غير متوقع.",
+      "invalid_auth": "رفض الوكيل كلمة المرور. أدخل الرمز من ملف إعدادات الوكيل على ذلك الجهاز.",
+      "too_many_attempts": "محاولات كثيرة بكلمات مرور خاطئة: الوكيل يجعل Home Assistant ينتظر. أعد المحاولة بعد دقيقة."
+    },
+    "abort": {
+      "already_configured": "وكيل SMART Sniffer هذا مُهيّأ بالفعل.",
+      "reauth_successful": "حُفظت كلمة المرور والوكيل يستجيب بها.",
+      "reauth_entry_gone": "أُزيل هذا الوكيل من Home Assistant.",
+      "cannot_connect": "تعذّر الاتصال بوكيل SMART Sniffer.",
+      "replicas_moved": "نُقلت النسخ المتماثلة إلى التكامل. أنشئها من جديد من + > Replica في SMART Sniffer.",
+      "replica_exists": "لدى SMART Sniffer جهاز النسخ المتماثل الخاص به بالفعل."
+    },
+    "flow_title": "SMART Sniffer ({hostname})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SMART Sniffer",
+        "description": "[فتح Control Center](/smart-sniffer)",
+        "menu_options": {
+          "settings": "إعدادات الاتصال والاستطلاع",
+          "thresholds": "حدود التنبيه"
+        }
+      },
+      "settings": {
+        "title": "إعدادات SMART Sniffer",
+        "description": "اضبط إعدادات الاتصال والاستطلاع. لا يمكن تغيير المضيف؛ لتغييره، أزل التكامل وأضفه من جديد.",
+        "data": {
+          "port": "المنفذ",
+          "token": "رمز Bearer",
+          "scan_interval": "الفاصل الزمني للاستطلاع (بالثواني)",
+          "force_update": "كتابة قيمة عند كل استطلاع"
+        },
+        "data_description": {
+          "port": "منفذ HTTP الذي يستمع عليه الوكيل.",
+          "token": "اتركه فارغًا إذا لم تُضبط مصادقة على الوكيل.",
+          "scan_interval": "عدد مرات الاستطلاع للحصول على بيانات SMART المحدّثة (بالثواني).",
+          "force_update": "فعّله مع InfluxDB أو Prometheus أو Grafana. يسجّل نقطة بيانات عند كل استطلاع حتى لو لم تتغير القيمة. اتركه معطّلًا خلاف ذلك لإبقاء قاعدة بيانات المسجّل أصغر."
+        }
+      },
+      "thresholds": {
+        "title": "اختر قرصًا",
+        "description": "تُضبط حدود التنبيه لكل قرص على حدة.",
+        "data": {
+          "drive_id": "القرص"
+        }
+      },
+      "threshold_form": {
+        "title": "حدود {drive}",
+        "description": "الحد هو القيمة التي يُسمح لهذا القرص ببلوغها قبل أن يُطلق تنبيهًا.\nاضبط عدّاد التلف على قراءته الحالية لتقبل تلفًا تعرفه مسبقًا ولا تُنبَّه إلا إذا ساء. أما التآكل والاحتياطي فمن الطبيعي أن يتغيّرا، فاتركهما قريبين من قيمهما الافتراضية.\nاكتب القيمة الافتراضية لمسح الحد.",
+        "data": {
+          "Command Timeout": "مهلة الأوامر",
+          "Current Pending ECC Count": "عدد أخطاء ECC المعلّقة حاليًا",
+          "Current Pending Sector Count": "عدد القطاعات المعلّقة حاليًا",
+          "NVMe Media Errors": "أخطاء وسائط NVMe",
+          "NVMe Spare Warn Below": "تنبيه NVMe عند انخفاض الاحتياطي عن",
+          "Offline Uncorrectable Errors": "أخطاء غير قابلة للتصحيح دون اتصال",
+          "Reallocated Event Count": "عدد أحداث إعادة التخصيص",
+          "Reallocated Sector Count": "عدد القطاعات المُعاد تخصيصها",
+          "Reported Uncorrectable Errors": "أخطاء غير قابلة للتصحيح مُبلَّغ عنها",
+          "SSD Wear Percent Used": "نسبة تآكل SSD المستخدمة",
+          "Spin Retry Count": "عدد محاولات إعادة الدوران",
+          "Total Offline Uncorrectable": "إجمالي غير القابل للتصحيح دون اتصال",
+          "Uncorrectable Error Count": "عدد الأخطاء غير القابلة للتصحيح"
+        },
+        "data_description": {
+          "Command Timeout": "حاليًا: **{command_timeout}**\nالافتراضي: {command_timeout_default}",
+          "Current Pending ECC Count": "حاليًا: **{current_pending_ecc_count}**\nالافتراضي: {current_pending_ecc_count_default}",
+          "Current Pending Sector Count": "حاليًا: **{current_pending_sector_count}**\nالافتراضي: {current_pending_sector_count_default}",
+          "NVMe Media Errors": "حاليًا: **{nvme_media_errors}**\nالافتراضي: {nvme_media_errors_default}",
+          "NVMe Spare Warn Below": "حاليًا: **{nvme_spare_warn_below}**\nالافتراضي: {nvme_spare_warn_below_default}",
+          "Offline Uncorrectable Errors": "حاليًا: **{offline_uncorrectable_errors}**\nالافتراضي: {offline_uncorrectable_errors_default}",
+          "Reallocated Event Count": "حاليًا: **{reallocated_event_count}**\nالافتراضي: {reallocated_event_count_default}",
+          "Reallocated Sector Count": "حاليًا: **{reallocated_sector_count}**\nالافتراضي: {reallocated_sector_count_default}",
+          "Reported Uncorrectable Errors": "حاليًا: **{reported_uncorrectable_errors}**\nالافتراضي: {reported_uncorrectable_errors_default}",
+          "SSD Wear Percent Used": "حاليًا: **{ssd_wear_percent_used}**\nالافتراضي: {ssd_wear_percent_used_default}",
+          "Spin Retry Count": "حاليًا: **{spin_retry_count}**\nالافتراضي: {spin_retry_count_default}",
+          "Total Offline Uncorrectable": "حاليًا: **{total_offline_uncorrectable}**\nالافتراضي: {total_offline_uncorrectable_default}",
+          "Uncorrectable Error Count": "حاليًا: **{uncorrectable_error_count}**\nالافتراضي: {uncorrectable_error_count_default}"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "تعذّر الاتصال بالإعدادات الجديدة. تحقّق من المنفذ والرمز.",
+      "unknown": "حدث خطأ غير متوقع."
+    },
+    "abort": {
+      "no_drives": "لم يُبلغ الوكيل عن أي أقراص قابلة للقراءة، فلا يوجد ما تُضبط له الحدود. تحقّق من إمكانية الوصول إلى الوكيل وأعد المحاولة."
+    }
+  },
+  "services": {
+    "get_drive_data": {
+      "name": "جلب بيانات الأقراص",
+      "description": "يعيد بيانات SMART الكاملة المخزّنة مؤقتًا لكل الأقراص التي يراقبها وكيل SMART Sniffer. مفيد لتمرير بيانات سلامة الأقراص الخام إلى ذكاء اصطناعي لتحليلها.",
+      "fields": {
+        "config_entry_id": {
+          "name": "إدخال الإعداد",
+          "description": "وكيل SMART Sniffer المراد الاستعلام منه."
+        }
+      }
+    }
+  },
+  "issues": {
+    "agent_outdated": {
+      "title": "SMART Sniffer: حدّث الوكيل على {hostname} (v{current_version} → v{min_version})",
+      "description": "الوكيل على **{hostname}** يعمل بالإصدار **{current_version}**، لكن هذا التكامل يتطلب الإصدار **{min_version}** على الأقل.\n\nللتحديث، اتصل بالمضيف عبر SSH وشغّل:\n```\ncurl -sSL {install_url} | sudo bash\n```\nسيكتشف المثبّت التثبيت الحالي ويرقّيه في مكانه. سيختفي هذا الإصلاح تلقائيًا حين يُبلغ الوكيل عن إصدار متوافق."
+    },
+    "agent_update_available": {
+      "title": "SMART Sniffer: يتوفر تحديث للوكيل على {hostname} (من v{current_version} إلى v{latest_version})",
+      "description": "الوكيل على **{hostname}** يعمل بالإصدار **{current_version}**، والإصدار **{latest_version}** متاح.\n\nما زال هذا الوكيل يعمل مع التكامل. للتحديث، افتح كيان **تحديث الوكيل** تحت جهازه: يعرض أمر التثبيت لذلك الجهاز. لا يثبّت Home Assistant الوكلاء. يختفي هذا الإشعار من تلقاء نفسه حين يُبلغ الوكيل عن الإصدار الجديد."
+    },
+    "app_removed": {
+      "title": "أُزيل تطبيق SMART Sniffer: {machine}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "أُزيل تطبيق SMART Sniffer",
+            "description": "أُزيل تطبيق SMART Sniffer. لم يعد {machine} يتلقى تحديثات. أزله من SMART Sniffer."
+          }
+        },
+        "abort": {
+          "already_removed": "هذا الجهاز مُزال بالفعل."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "remove_live_drive": {
+      "message": "ما زال الوكيل على {host} يُبلغ عن هذا القرص، لذا لا يمكن إزالته. إذا أُخرج القرص، يمكن إزالته بعد أن يتوقف الوكيل عن رؤيته. لإيقاف مراقبة قرص ما زال مركّبًا، أضفه إلى \"exclude_devices\" في إعدادات الوكيل."
+    },
+    "remove_agent_device": {
+      "message": "هذا وكيل SMART Sniffer الخاص بـ {host}. لإزالته مع كل أقراصه، احذف إدخال {host} من الإعدادات، الأجهزة والخدمات، SMART Sniffer."
+    },
+    "remove_agent_offline": {
+      "message": "الوكيل على {host} لا يستجيب، لذا لا يستطيع SMART Sniffer معرفة ما إذا كان هذا الجهاز قد زال فعلًا. أعد المحاولة حين يعود الوكيل إلى الاتصال."
+    },
+    "remove_disk_usage": {
+      "message": "ما زال استخدام القرص لـ {host} يُبلَّغ عنه. لإزالته، أزل قسم \"filesystems\" من إعدادات الوكيل."
+    },
+    "remove_live_pool": {
+      "message": "ما زال الوكيل على {host} يُبلغ عن المجمّع {pool}، لذا لا يمكن إزالته."
+    }
+  },
+  "entity": {
+    "update": {
+      "agent": {
+        "name": "تحديث الوكيل"
+      }
+    },
+    "sensor": {
+      "data_written": {
+        "name": "البيانات المكتوبة"
+      },
+      "data_read": {
+        "name": "البيانات المقروءة"
+      },
+      "filesystem_free": {
+        "name": "المساحة الحرة {mountpoint}"
+      },
+      "pool_state": {
+        "name": "الحالة",
+        "state": {
+          "online": "متصل",
+          "degraded": "متدهور",
+          "faulted": "معطوب",
+          "offline": "غير متصل",
+          "unavail": "غير متاح",
+          "removed": "مُزال",
+          "suspended": "معلّق",
+          "split": "مقسوم",
+          "unknown": "غير معروف",
+          "missing": "مفقود"
+        }
+      },
+      "pool_read_errors": {
+        "name": "أخطاء القراءة"
+      },
+      "pool_write_errors": {
+        "name": "أخطاء الكتابة"
+      },
+      "pool_checksum_errors": {
+        "name": "أخطاء المجموع الاختباري"
+      },
+      "pool_last_scrub": {
+        "name": "آخر فحص تنظيف"
+      },
+      "attention": {
+        "state": {
+          "no": "لا",
+          "maybe": "ربما",
+          "yes": "نعم",
+          "unsupported": "غير مدعوم"
+        }
+      },
+      "smart_status": {
+        "state": {
+          "passed": "ناجح",
+          "failed": "فاشل"
+        }
+      }
+    },
+    "binary_sensor": {
+      "pool_data_errors": {
+        "name": "أخطاء البيانات"
+      },
+      "pool_problem": {
+        "name": "مشكلة"
+      }
+    }
+  }
+}
