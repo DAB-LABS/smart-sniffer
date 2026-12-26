@@ -1,0 +1,263 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit dem SMART-Sniffer-Agenten verbinden",
+        "description": "Gib die Verbindungsdaten des SMART-Sniffer-Agenten ein, der auf dem Zielrechner läuft.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "Bearer-Token (optional)",
+          "scan_interval": "Abfrageintervall (Sekunden)"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Rechners, auf dem der SMART-Sniffer-Agent läuft.",
+          "port": "HTTP-Port, auf dem der Agent lauscht (Standard: 9099).",
+          "token": "Leer lassen, wenn für den Agenten keine Anmeldung eingerichtet ist.",
+          "scan_interval": "Wie oft aktuelle SMART-Daten vom Agenten abgefragt werden."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "SMART-Sniffer-Agent gefunden",
+        "description": "Agent auf **{hostname}** ({host}:{port}) mit {drives} Laufwerk(en) gefunden.{agent_version_warning}",
+        "data": {
+          "token": "Bearer-Token"
+        },
+        "data_description": {
+          "token": "Gib das Bearer-Token ein, wenn für diesen Agenten die Anmeldung aktiviert ist. Andernfalls leer lassen."
+        }
+      },
+      "hassio_confirm": {
+        "title": "SMART Sniffer auf diesem Gerät",
+        "description": "Sensoren und Warnungen für **{label}** anlegen? {app} liest die Laufwerke dieses Geräts über den Agenten unter {host}:{port} aus.",
+        "data": {
+          "token": "Bearer-Token"
+        },
+        "data_description": {
+          "token": "Das Passwort des Agenten, falls die App eines festlegt. Andernfalls leer lassen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Passwort für den SMART-Sniffer-Agenten",
+        "description": "Der Agent auf {host} ({name}) hat das Passwort abgelehnt oder verlangt eines. Gib das Token aus der Konfigurationsdatei des Agenten auf diesem Rechner ein.",
+        "data": {
+          "token": "Bearer-Token"
+        },
+        "data_description": {
+          "token": "Die Zeile „token:“ in der Konfigurationsdatei des Agenten."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zum SMART-Sniffer-Agenten nicht möglich. Prüfe Host, Port und Token.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten.",
+      "invalid_auth": "Der Agent hat das Passwort abgelehnt. Gib das Token aus der Konfigurationsdatei des Agenten auf diesem Rechner ein.",
+      "too_many_attempts": "Zu viele falsche Passwörter: Der Agent lässt Home Assistant warten. Versuche es in einer Minute erneut."
+    },
+    "abort": {
+      "already_configured": "Dieser SMART-Sniffer-Agent ist bereits konfiguriert.",
+      "reauth_successful": "Das Passwort wurde gespeichert und der Agent antwortet damit.",
+      "reauth_entry_gone": "Dieser Agent wurde aus Home Assistant entfernt.",
+      "cannot_connect": "Verbindung zum SMART-Sniffer-Agenten nicht möglich.",
+      "replicas_moved": "Replikate sind in die Integration umgezogen. Lege sie in SMART Sniffer über + > Replica neu an.",
+      "replica_exists": "SMART Sniffer hat bereits seinen Replica-Rechner."
+    },
+    "flow_title": "SMART Sniffer ({hostname})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SMART Sniffer",
+        "description": "[Kontrollzentrum öffnen](/smart-sniffer)",
+        "menu_options": {
+          "settings": "Einstellungen für Verbindung und Abfrage",
+          "thresholds": "Schwellenwerte für Warnungen"
+        }
+      },
+      "settings": {
+        "title": "SMART-Sniffer-Einstellungen",
+        "description": "Passe die Einstellungen für Verbindung und Abfrage an. Der Host lässt sich nicht ändern. Entferne dafür die Integration und füge sie neu hinzu.",
+        "data": {
+          "port": "Port",
+          "token": "Bearer-Token",
+          "scan_interval": "Abfrageintervall (Sekunden)",
+          "force_update": "Bei jeder Abfrage einen Wert schreiben"
+        },
+        "data_description": {
+          "port": "HTTP-Port, auf dem der Agent lauscht.",
+          "token": "Leer lassen, wenn für den Agenten keine Anmeldung eingerichtet ist.",
+          "scan_interval": "Wie oft aktuelle SMART-Daten abgefragt werden (in Sekunden).",
+          "force_update": "Für InfluxDB, Prometheus oder Grafana aktivieren. Zeichnet bei jeder Abfrage einen Datenpunkt auf, auch wenn sich der Wert nicht geändert hat. Sonst ausgeschaltet lassen, damit die Recorder-Datenbank kleiner bleibt."
+        }
+      },
+      "thresholds": {
+        "title": "Laufwerk wählen",
+        "description": "Schwellenwerte für Warnungen werden pro Laufwerk festgelegt.",
+        "data": {
+          "drive_id": "Laufwerk"
+        }
+      },
+      "threshold_form": {
+        "title": "Schwellenwerte für {drive}",
+        "description": "Ein Schwellenwert ist der Wert, den dieses Laufwerk erreichen darf, bevor es eine Warnung auslöst.\nSetze einen Schadenszähler auf den aktuellen Wert, um bereits bekannte Schäden hinzunehmen und nur bei einer Verschlechterung benachrichtigt zu werden. Verschleiß und Reserve ändern sich im normalen Betrieb, lass diese Werte daher in der Nähe der Vorgaben.\nGib den Standardwert ein, um einen Schwellenwert zurückzusetzen.",
+        "data": {
+          "Command Timeout": "Zeitüberschreitungen bei Befehlen (Command Timeout)",
+          "Current Pending ECC Count": "Ausstehende ECC-Fehler (Current Pending ECC Count)",
+          "Current Pending Sector Count": "Ausstehende Sektoren (Current Pending Sector Count)",
+          "NVMe Media Errors": "NVMe-Medienfehler (NVMe Media Errors)",
+          "NVMe Spare Warn Below": "NVMe-Reserve: warnen unter (NVMe Spare Warn Below)",
+          "Offline Uncorrectable Errors": "Offline nicht korrigierbare Fehler (Offline Uncorrectable Errors)",
+          "Reallocated Event Count": "Neuzuweisungsvorgänge (Reallocated Event Count)",
+          "Reallocated Sector Count": "Neu zugewiesene Sektoren (Reallocated Sector Count)",
+          "Reported Uncorrectable Errors": "Gemeldete nicht korrigierbare Fehler (Reported Uncorrectable Errors)",
+          "SSD Wear Percent Used": "SSD-Verschleiß in Prozent (SSD Wear Percent Used)",
+          "Spin Retry Count": "Anlaufversuche des Motors (Spin Retry Count)",
+          "Total Offline Uncorrectable": "Offline nicht korrigierbare Fehler gesamt (Total Offline Uncorrectable)",
+          "Uncorrectable Error Count": "Nicht korrigierbare Fehler (Uncorrectable Error Count)"
+        },
+        "data_description": {
+          "Command Timeout": "Aktuell: **{command_timeout}**\nStandard: {command_timeout_default}",
+          "Current Pending ECC Count": "Aktuell: **{current_pending_ecc_count}**\nStandard: {current_pending_ecc_count_default}",
+          "Current Pending Sector Count": "Aktuell: **{current_pending_sector_count}**\nStandard: {current_pending_sector_count_default}",
+          "NVMe Media Errors": "Aktuell: **{nvme_media_errors}**\nStandard: {nvme_media_errors_default}",
+          "NVMe Spare Warn Below": "Aktuell: **{nvme_spare_warn_below}**\nStandard: {nvme_spare_warn_below_default}",
+          "Offline Uncorrectable Errors": "Aktuell: **{offline_uncorrectable_errors}**\nStandard: {offline_uncorrectable_errors_default}",
+          "Reallocated Event Count": "Aktuell: **{reallocated_event_count}**\nStandard: {reallocated_event_count_default}",
+          "Reallocated Sector Count": "Aktuell: **{reallocated_sector_count}**\nStandard: {reallocated_sector_count_default}",
+          "Reported Uncorrectable Errors": "Aktuell: **{reported_uncorrectable_errors}**\nStandard: {reported_uncorrectable_errors_default}",
+          "SSD Wear Percent Used": "Aktuell: **{ssd_wear_percent_used}**\nStandard: {ssd_wear_percent_used_default}",
+          "Spin Retry Count": "Aktuell: **{spin_retry_count}**\nStandard: {spin_retry_count_default}",
+          "Total Offline Uncorrectable": "Aktuell: **{total_offline_uncorrectable}**\nStandard: {total_offline_uncorrectable_default}",
+          "Uncorrectable Error Count": "Aktuell: **{uncorrectable_error_count}**\nStandard: {uncorrectable_error_count_default}"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung mit den neuen Einstellungen nicht möglich. Prüfe Port und Token.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten."
+    },
+    "abort": {
+      "no_drives": "Der Agent hat keine lesbaren Laufwerke gemeldet, daher gibt es nichts, wofür sich Schwellenwerte festlegen lassen. Prüfe, ob der Agent erreichbar ist, und versuche es erneut."
+    }
+  },
+  "services": {
+    "get_drive_data": {
+      "name": "Laufwerksdaten abrufen",
+      "description": "Liefert die vollständigen zwischengespeicherten SMART-Daten aller Laufwerke, die ein SMART-Sniffer-Agent überwacht. Praktisch, um die Rohdaten zum Laufwerkszustand von einer KI auswerten zu lassen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der SMART-Sniffer-Agent, der abgefragt werden soll."
+        }
+      }
+    }
+  },
+  "issues": {
+    "agent_outdated": {
+      "title": "SMART Sniffer: Agent auf {hostname} aktualisieren (v{current_version} → v{min_version})",
+      "description": "Der Agent auf **{hostname}** läuft mit Version **{current_version}**, diese Integration braucht aber mindestens **{min_version}**.\n\nVerbinde dich zum Aktualisieren per SSH mit dem Rechner und führe Folgendes aus:\n```\ncurl -sSL {install_url} | sudo bash\n```\nDas Installationsprogramm erkennt die vorhandene Installation und aktualisiert sie. Dieser Hinweis verschwindet automatisch, sobald der Agent eine passende Version meldet."
+    },
+    "agent_update_available": {
+      "title": "SMART Sniffer: Update für den Agenten auf {hostname} verfügbar (v{current_version} auf v{latest_version})",
+      "description": "Der Agent auf **{hostname}** läuft mit Version **{current_version}**. Version **{latest_version}** ist verfügbar.\n\nDieser Agent funktioniert weiterhin mit der Integration. Öffne zum Aktualisieren die Entität **Agent-Update** beim Gerät des Agenten: Sie zeigt den Installationsbefehl für diesen Rechner. Home Assistant installiert keine Agenten. Dieser Hinweis verschwindet von selbst, sobald der Agent die neue Version meldet."
+    },
+    "app_removed": {
+      "title": "SMART-Sniffer-App entfernt: {machine}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "SMART-Sniffer-App entfernt",
+            "description": "Die SMART-Sniffer-App wurde entfernt. {machine} wird nicht mehr aktualisiert. Entferne den Rechner aus SMART Sniffer."
+          }
+        },
+        "abort": {
+          "already_removed": "Dieser Rechner wurde bereits entfernt."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "remove_live_drive": {
+      "message": "Dieses Laufwerk wird vom Agenten auf {host} noch gemeldet und kann deshalb nicht entfernt werden. Wurde das Laufwerk ausgebaut, lässt es sich entfernen, sobald der Agent es nicht mehr sieht. Um ein noch eingebautes Laufwerk nicht mehr zu überwachen, trage es in der Konfiguration des Agenten unter „exclude_devices“ ein."
+    },
+    "remove_agent_device": {
+      "message": "Dies ist der SMART-Sniffer-Agent für {host}. Um ihn mit allen Laufwerken zu entfernen, lösche den Eintrag {host} unter Einstellungen, Geräte & Dienste, SMART Sniffer."
+    },
+    "remove_agent_offline": {
+      "message": "Der Agent auf {host} antwortet nicht, daher kann SMART Sniffer nicht feststellen, ob dieses Gerät wirklich weg ist. Versuche es erneut, sobald der Agent wieder erreichbar ist."
+    },
+    "remove_disk_usage": {
+      "message": "Die Speicherbelegung von {host} wird noch gemeldet. Um sie zu entfernen, lösche den Abschnitt „filesystems“ aus der Konfiguration des Agenten."
+    },
+    "remove_live_pool": {
+      "message": "Der Pool {pool} wird vom Agenten auf {host} noch gemeldet und kann deshalb nicht entfernt werden."
+    }
+  },
+  "entity": {
+    "update": {
+      "agent": {
+        "name": "Agent-Update"
+      }
+    },
+    "sensor": {
+      "data_written": {
+        "name": "Geschriebene Daten"
+      },
+      "data_read": {
+        "name": "Gelesene Daten"
+      },
+      "filesystem_free": {
+        "name": "Freier Speicherplatz {mountpoint}"
+      },
+      "pool_state": {
+        "name": "Zustand",
+        "state": {
+          "online": "Online",
+          "degraded": "Beeinträchtigt",
+          "faulted": "Fehlerhaft",
+          "offline": "Offline",
+          "unavail": "Nicht verfügbar",
+          "removed": "Entfernt",
+          "suspended": "Angehalten",
+          "split": "Aufgeteilt",
+          "unknown": "Unbekannt",
+          "missing": "Fehlt"
+        }
+      },
+      "pool_read_errors": {
+        "name": "Lesefehler"
+      },
+      "pool_write_errors": {
+        "name": "Schreibfehler"
+      },
+      "pool_checksum_errors": {
+        "name": "Prüfsummenfehler"
+      },
+      "pool_last_scrub": {
+        "name": "Letzte Überprüfung (Scrub)"
+      },
+      "attention": {
+        "state": {
+          "no": "Nein",
+          "maybe": "Vielleicht",
+          "yes": "Ja",
+          "unsupported": "Nicht unterstützt"
+        }
+      },
+      "smart_status": {
+        "state": {
+          "passed": "Bestanden",
+          "failed": "Fehlgeschlagen"
+        }
+      }
+    },
+    "binary_sensor": {
+      "pool_data_errors": {
+        "name": "Datenfehler"
+      },
+      "pool_problem": {
+        "name": "Problem"
+      }
+    }
+  }
+}
