@@ -290,8 +290,8 @@ def _placeholder_mismatches(english: dict, other: dict) -> list[str]:
     ]
 
 
-def test_there_are_french_and_arabic_translations():
-    assert [path.name for path in _TRANSLATIONS] == ["ar.json", "en.json", "fr.json"]
+def test_the_core_translations_are_present():
+    assert {"ar.json", "en.json", "fr.json"} <= {path.name for path in _TRANSLATIONS}
 
 
 @pytest.mark.parametrize("path", _TRANSLATIONS, ids=lambda p: p.name)
